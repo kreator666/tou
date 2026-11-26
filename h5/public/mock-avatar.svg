@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#bcd2e8"/>
+  <circle cx="140" cy="110" r="56" fill="#d8e6f3"/>
+  <circle cx="410" cy="86" r="38" fill="#d8e6f3"/>
+  <circle cx="330" cy="150" r="20" fill="#d8e6f3"/>
+  <!-- 身体(西装) -->
+  <path d="M256 300c-92 0-152 56-152 142v70h304v-70c0-86-60-142-152-142z" fill="#17365f"/>
+  <!-- 衬衫领 -->
+  <path d="M224 308l32 44 32-44 20 12-52 66-52-66z" fill="#ffffff"/>
+  <!-- 领带(香槟金) -->
+  <path d="M248 340h16l8 60-16 22-16-22z" fill="#c9a15c"/>
+  <!-- 脖子 -->
+  <rect x="228" y="268" width="56" height="52" rx="20" fill="#e8b88a"/>
+  <!-- 头 -->
+  <circle cx="256" cy="188" r="92" fill="#f2c9a0"/>
+  <!-- 头发 -->
+  <path d="M164 192c-10-72 40-120 92-120s102 48 92 120c-4-30-18-52-30-58 6 22 2 34-2 44-8-38-30-56-60-56s-52 18-60 56c-4-10-8-22-2-44-12 6-26 28-30 58z" fill="#3a2e28"/>
+  <!-- 眉毛 -->
+  <path d="M204 170q18-10 36-2" stroke="#3a2e28" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <path d="M272 168q18-8 36 2" stroke="#3a2e28" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <!-- 眼睛 -->
+  <circle cx="222" cy="196" r="9" fill="#2b2f36"/>
+  <circle cx="290" cy="196" r="9" fill="#2b2f36"/>
+  <!-- 腮红 -->
+  <circle cx="196" cy="228" r="12" fill="#f0a98c" opacity="0.6"/>
+  <circle cx="316" cy="228" r="12" fill="#f0a98c" opacity="0.6"/>
+  <!-- 嘴 -->
+  <path d="M232 240q24 16 48 0" stroke="#c96f4a" stroke-width="8" fill="none" stroke-linecap="round"/>
+</svg>

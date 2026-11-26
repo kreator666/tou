@@ -1,0 +1,176 @@
+.designer {
+  padding-bottom: 60rpx;
+
+  &__side-switch {
+    display: flex;
+    justify-content: center;
+    gap: 24rpx;
+    padding: 24rpx;
+  }
+
+  &__side {
+    padding: 12rpx 48rpx;
+    border-radius: 32rpx;
+    font-size: var(--font-md);
+    color: var(--color-text-secondary);
+    background: var(--color-card-bg);
+
+    &--active {
+      color: var(--color-text-inverse);
+      background: var(--color-primary);
+    }
+  }
+
+  &__canvas-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  &__canvas {
+    width: 686rpx;
+    height: 433rpx; /* 85.6:54 等比 */
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-float);
+  }
+
+  &__hint {
+    margin-top: 16rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+    padding: 0 32rpx;
+    text-align: center;
+  }
+
+  &__add-text {
+    font-size: var(--font-sm);
+    color: var(--color-primary);
+  }
+
+  &__layer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20rpx 16rpx;
+    border-radius: var(--radius-md);
+    margin-top: 8rpx;
+
+    &--active {
+      background: var(--color-bg);
+    }
+  }
+
+  &__layer-name {
+    font-size: var(--font-md);
+  }
+
+  &__layer-toggle {
+    font-size: var(--font-sm);
+    color: var(--color-primary);
+  }
+
+  &__props {
+    margin-top: 16rpx;
+    border-top: 1px solid var(--color-border);
+    padding-top: 24rpx;
+  }
+
+  &__prop-row {
+    margin-bottom: 16rpx;
+  }
+
+  &__step-btn {
+    width: 72rpx;
+    height: 56rpx;
+    margin-left: 16rpx;
+    font-size: var(--font-md);
+    line-height: 1;
+  }
+
+  &__colors {
+    display: flex;
+    gap: 20rpx;
+  }
+
+  &__color {
+    width: 56rpx;
+    height: 56rpx;
+    border-radius: 50%;
+    border: 2rpx solid var(--color-border);
+
+    &--active {
+      border: 4rpx solid var(--color-primary);
+    }
+  }
+
+  &__actions {
+    display: flex;
+    gap: 20rpx;
+    margin: 0 24rpx;
+  }
+
+  /* 预检结果弹层 */
+  &__modal-mask {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+  }
+
+  &__modal {
+    width: 620rpx;
+    max-height: 70vh;
+    overflow-y: auto;
+    background: var(--color-card-bg);
+    border-radius: var(--radius-lg);
+    padding: 40rpx 32rpx;
+    box-sizing: border-box;
+  }
+
+  &__check-item {
+    display: flex;
+    gap: 16rpx;
+    margin: 24rpx 0;
+  }
+
+  &__check-level {
+    flex-shrink: 0;
+    font-size: var(--font-xs);
+    padding: 4rpx 12rpx;
+    border-radius: var(--radius-sm);
+    height: fit-content;
+
+    &--pass {
+      color: var(--color-success);
+      background: rgba(47, 158, 110, 0.1);
+    }
+    &--warning {
+      color: var(--color-warning);
+      background: rgba(217, 119, 6, 0.1);
+    }
+    &--error {
+      color: var(--color-danger);
+      background: rgba(220, 38, 38, 0.08);
+    }
+  }
+
+  &__check-name {
+    display: block;
+    font-size: var(--font-md);
+    font-weight: 600;
+  }
+
+  &__check-msg {
+    display: block;
+    margin-top: 6rpx;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+    line-height: 1.5;
+  }
+}

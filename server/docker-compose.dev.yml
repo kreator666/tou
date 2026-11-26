@@ -1,0 +1,7 @@
+# 开发机端口冲突覆盖：本机已有一个 PostgreSQL 占用 5432，
+# 用 `docker compose -f ../deploy/docker-compose.yml -f docker-compose.dev.yml up -d`
+# 将 tou-postgres 额外映射到 55432（不修改 deploy/docker-compose.yml）。
+services:
+  postgres:
+    ports:
+      - "55432:5432"

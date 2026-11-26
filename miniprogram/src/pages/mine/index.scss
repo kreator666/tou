@@ -1,0 +1,94 @@
+.mine-page {
+  padding-bottom: 40rpx;
+
+  &__user {
+    display: flex;
+    align-items: center;
+    gap: 24rpx;
+  }
+
+  &__avatar {
+    width: 112rpx;
+    height: 112rpx;
+    border-radius: 50%;
+    background: var(--color-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__avatar-text {
+    color: var(--color-text-inverse);
+    font-size: var(--font-xl);
+  }
+
+  &__nickname {
+    display: block;
+    font-size: var(--font-lg);
+    font-weight: 600;
+  }
+
+  &__phone {
+    display: block;
+    margin-top: 8rpx;
+  }
+
+  &__themes {
+    display: flex;
+    gap: 24rpx;
+    margin-top: 24rpx;
+  }
+
+  &__theme {
+    flex: 1;
+    border: 2rpx solid var(--color-border);
+    border-radius: var(--radius-md);
+    padding: 24rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12rpx;
+
+    &--active {
+      border-color: var(--color-primary);
+    }
+  }
+
+  &__theme-colors {
+    display: flex;
+    gap: 12rpx;
+  }
+
+  &__theme-dot {
+    width: 40rpx;
+    height: 40rpx;
+    border-radius: 50%;
+  }
+
+  &__theme-name {
+    font-size: var(--font-sm);
+  }
+
+  &__theme-check {
+    font-size: var(--font-xs);
+    color: var(--color-primary);
+  }
+
+  &__entries {
+    padding-top: 8rpx;
+    padding-bottom: 8rpx;
+  }
+
+  &__entry {
+    padding: 28rpx 0;
+
+    &:not(:last-child) {
+      border-bottom: 1px solid var(--color-border);
+    }
+  }
+
+  &__entry-arrow {
+    color: var(--color-text-secondary);
+    font-size: var(--font-lg);
+  }
+}

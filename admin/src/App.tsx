@@ -1,0 +1,31 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import AdminLayout from '@/layouts/AdminLayout'
+import Login from '@/pages/Login'
+import Dashboard from '@/pages/Dashboard'
+import Orders from '@/pages/Orders'
+import Precheck from '@/pages/Precheck'
+import WriteTasks from '@/pages/WriteTasks'
+import AfterSale from '@/pages/AfterSale'
+import Configs from '@/pages/Configs'
+import AuditLogs from '@/pages/AuditLogs'
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<AdminLayout />}>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/precheck" element={<Precheck />} />
+          <Route path="/write-tasks" element={<WriteTasks />} />
+          <Route path="/aftersale" element={<AfterSale />} />
+          <Route path="/configs" element={<Configs />} />
+          <Route path="/audits" element={<AuditLogs />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}

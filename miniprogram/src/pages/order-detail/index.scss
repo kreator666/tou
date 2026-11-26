@@ -1,0 +1,117 @@
+.order-detail {
+  padding-bottom: 60rpx;
+
+  &__timeline {
+    margin-top: 24rpx;
+  }
+
+  &__timeline-item {
+    display: flex;
+    gap: 20rpx;
+    padding-bottom: 28rpx;
+    position: relative;
+
+    &:not(:last-child)::before {
+      content: '';
+      position: absolute;
+      left: 9rpx;
+      top: 24rpx;
+      bottom: 0;
+      width: 2rpx;
+      background: var(--color-border);
+    }
+  }
+
+  &__dot {
+    width: 20rpx;
+    height: 20rpx;
+    border-radius: 50%;
+    background: var(--color-border);
+    flex-shrink: 0;
+    margin-top: 6rpx;
+
+    &--current {
+      background: var(--color-primary);
+    }
+  }
+
+  &__timeline-body {
+    display: flex;
+    flex-direction: column;
+    gap: 4rpx;
+  }
+
+  &__logistics {
+    border-top: 1px solid var(--color-border);
+    padding-top: 20rpx;
+    margin-top: 8rpx;
+  }
+
+  &__snapshot {
+    display: flex;
+    gap: 24rpx;
+    margin-top: 24rpx;
+    align-items: center;
+  }
+
+  &__snapshot-thumb {
+    width: 214rpx;
+    height: 135rpx; /* 85.6:54 等比 */
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  &__snapshot-text {
+    color: rgba(255, 255, 255, 0.85);
+    font-size: var(--font-xl);
+    font-weight: 700;
+  }
+
+  &__sku-name {
+    display: block;
+    font-size: var(--font-md);
+    font-weight: 600;
+  }
+
+  &__snapshot-meta {
+    display: block;
+    margin-top: 6rpx;
+    font-size: var(--font-xs);
+  }
+
+  &__row {
+    margin-top: 16rpx;
+  }
+
+  &__total {
+    border-top: 1px solid var(--color-border);
+    padding-top: 16rpx;
+    margin-top: 24rpx;
+    font-weight: 600;
+  }
+
+  &__total-num {
+    color: var(--color-accent);
+    font-size: var(--font-lg);
+  }
+
+  &__addr {
+    margin-top: 24rpx;
+    border-top: 1px solid var(--color-border);
+    padding-top: 20rpx;
+    display: flex;
+    flex-direction: column;
+    gap: 8rpx;
+  }
+
+  &__addr-detail {
+    line-height: 1.6;
+  }
+
+  &__footer {
+    margin: 0 24rpx;
+  }
+}

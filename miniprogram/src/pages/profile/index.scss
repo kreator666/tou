@@ -1,0 +1,151 @@
+.profile-page {
+  padding-bottom: 40rpx;
+
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24rpx;
+    padding: 64rpx 32rpx;
+  }
+
+  &__empty-tip {
+    text-align: center;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: stretch;
+    gap: 24rpx;
+    margin: 0 24rpx;
+  }
+
+  /* 等宽两按钮：同高同 padding 同字号，垂直居中对齐 */
+  &__action-btn {
+    flex: 1;
+    height: 88rpx;
+    margin: 0;
+    padding: 0;
+    font-size: var(--font-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+.profile-card {
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 24rpx;
+  }
+
+  &__avatar {
+    width: 144rpx; /* 72px */
+    height: 144rpx;
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  &__avatar-img {
+    width: 100%;
+    height: 100%;
+  }
+
+  &__name {
+    display: block;
+    font-size: var(--font-xl);
+    font-weight: 600;
+  }
+
+  &__title {
+    display: block;
+    margin-top: 8rpx;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+  }
+
+  &__bio {
+    display: block;
+    margin-top: 24rpx;
+    font-size: var(--font-md);
+    line-height: 1.7;
+  }
+
+  /* 动态展示区（ADR-009）：宽度撑满卡片、16:10、min-height 400rpx（手机=200px），内容垂直居中 */
+  &__anim {
+    position: relative;
+    margin-top: 24rpx;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    min-height: 400rpx;
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+
+  &__anim-center {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__anim-video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  &__anim-edit {
+    position: absolute;
+    top: 16rpx;
+    right: 16rpx;
+    z-index: 5;
+    padding: 6rpx 20rpx;
+    border-radius: 24rpx;
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: var(--shadow-card);
+  }
+
+  &__anim-edit-text {
+    font-size: var(--font-xs);
+    color: var(--color-primary);
+  }
+
+  &__anim-tip {
+    display: block;
+    margin-top: 12rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+    text-align: center;
+  }
+
+  &__contacts {
+    margin-top: 24rpx;
+    border-top: 1px solid var(--color-border);
+  }
+
+  &__contact {
+    padding: 16rpx 0;
+  }
+
+  &__vis {
+    margin-left: 12rpx;
+    font-size: var(--font-xs);
+    color: var(--color-accent);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-sm);
+    padding: 2rpx 8rpx;
+  }
+}

@@ -1,0 +1,15 @@
+.settings-page {
+  padding-bottom: 40rpx;
+
+  &__paragraph {
+    display: block;
+    margin-top: 20rpx;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+    line-height: 1.8;
+  }
+
+  &__footer {
+    margin: 40rpx 24rpx;
+  }
+}

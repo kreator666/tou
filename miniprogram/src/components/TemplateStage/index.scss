@@ -1,0 +1,16 @@
+.template-stage {
+  position: absolute;
+  /* 显式定位代替 inset:0——inset 在旧 webview（微信旧内核等）不支持，
+     会导致容器塌陷为 0x0：IO 永远判定不可见、动画被误暂停（冷启动静态帧 bug） */
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+
+  &__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}

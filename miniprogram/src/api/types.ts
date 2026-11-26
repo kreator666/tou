@@ -1,0 +1,221 @@
+// 接口数据类型定义（以 server 端真实契约为准）
+// 命名约定：除 /api/p 与 /api/config/public 为驼峰外，全局 Jackson SNAKE_CASE
+
+/** 统一响应信封 */
+export interface ApiEnvelope<T = any> {
+  code: number
+  message: string
+  data: T
+}
+
+/** 统一分页结构（对应 server PageResult） */
+export interface PageResult<T = any> {
+  list: T[]
+  total: number
+  page: number
+  size: number
+}
+
+/** 用户（sys_user，SNAKE_CASE） */
+export interface User {
+  user_id: number
+  phone: string
+  nickname: string
+  avatar?: string
+  /** 服务端主题偏好（theme 表数值 ID，与本地主题 code 的映射见 api/user.ts） */
+  theme_id: number | null
+  role: string
+  status: string
+}
+
+/** 名片基础字段的字段级可见性：公开 / 仅联系人 / 私密 */
+export type VisibilityLevel = 'public' | 'contacts' | 'private'
+
+/** 联系方式条目的可见性（server contacts JSON：public|click|private） */
+export type ContactVisibility = 'public' | 'click' | 'private'
+
+/** 联系方式条目（server profile.contacts JSONB 元素） */
+export interface ContactItem {
+  type: 'phone' | 'email' | 'wechat' | string
+  value: string
+  visibility: ContactVisibility
+}
+
+/** 动态展示区模式 */
+export type DynamicMode = 'canvas' | 'video' | 'template'
+
+/** 装饰项（dynamic_config.decorations 元素，x/y∈[0,1]，scale∈[0.5,2]，≤10 个） */
+export interface DynamicDecoration {
+  id: string
+  x: number
+  y: number
+  scale: number
+}
+
+/**
+ * 名片动态展示区配置（Profile.dynamic_config，PUT profiles 覆盖式更新）。
+ * null = 未配置，按 canvas（特征卡通小人）渲染。
+ */
+export interface DynamicConfig {
+  mode: DynamicMode
+  video_url?: string
+  poster_url?: string
+  template_id?: string
+  decorations?: DynamicDecoration[]
+}
+
+/** 名片（profile），contacts/visibility 为 JSONB，响应中已还原为对象 */
+export interface Profile {
+  profile_id: number
+  user_id: number
+  display_name: string
+  title: string
+  company: string
+  bio: string
+  avatar: string
+  contacts: ContactItem[]
+  visibility: Record<string, VisibilityLevel>
+  /** 名片级公开 token（创建即有，ADR-008）：分享短链 /c/{token} 与 /api/p/{token} 用它 */
+  public_token: string
+  /** 动态展示区配置（ADR-009），null=未配置按 canvas 渲染 */
+  dynamic_config?: DynamicConfig | null
+  is_default: boolean
+  updated_at: string
+}
+
+/** 透卡模板（server template 表，SNAKE_CASE） */
+export interface Template {
+  template_id: number
+  name: string
+  category: 'business' | 'tech' | 'anime' | 'comic'
+  theme_tag: string
+  /** 预览图 URL（M1 为占位路径，列表页用本地兜底色渲染） */
+  preview_url: string
+  status: string
+}
+
+/** 设计稿图层 */
+export interface DesignLayer {
+  id: string
+  type: 'text' | 'image' | 'qrcode' | 'nfc'
+  /** 卡片坐标系，单位 mm（卡面 85.6 x 54） */
+  x: number
+  y: number
+  w: number
+  h: number
+  visible: boolean
+  content?: string // 文字内容
+  fontSize?: number // 单位 pt
+  color?: string
+  bindField?: 'display_name' | 'title' // 文字图层绑定的名片字段
+}
+
+/** 单面 artwork */
+export interface DesignSide {
+  layers: DesignLayer[]
+  bgColor: string
+}
+
+/** 设计稿 artwork JSON（正反面） */
+export interface Artwork {
+  front: DesignSide
+  back: DesignSide
+}
+
+/**
+ * 设计稿（server card_design 实体直出）。
+ * 注意：真实接口中 artwork 为 JSON 字符串，api/design.ts 已统一解析为对象。
+ */
+export interface Design {
+  design_id: number
+  user_id: number
+  template_id: number
+  artwork: Artwork
+  proof_status: string
+  reject_reason?: string | null
+  created_at: string
+}
+
+/** 预检结果项 */
+export interface PrecheckItem {
+  level: 'pass' | 'warning' | 'error'
+  item: string
+  message: string
+}
+
+/**
+ * 公开配置（GET /api/config/public，驼峰 Map 输出，金额为字符串、单位元）
+ */
+export interface PublicConfig {
+  cardUnitPrice: string // 透卡单价（元），如 "39.00"
+  freight: string // 运费（元），如 "8.00"
+  aiFreeQuota: number
+  videoEnabled: boolean
+  productionDays: number // 制作时效（天）
+}
+
+/** 收货地址 */
+export interface Address {
+  receiver: string
+  phone: string
+  region: string
+  detail: string
+}
+
+/** 支付状态（server 中文枚举） */
+export type PaymentStatus = '待支付' | '已支付'
+
+/** 履约状态（server 中文枚举） */
+export type FulfillmentStatus =
+  | '待支付'
+  | '待审核'
+  | '制作中'
+  | '已发货'
+  | '已签收'
+  | '售后中'
+  | '已取消'
+
+/** 订单（server OrderService.toView，金额为数值、单位元） */
+export interface Order {
+  order_id: number
+  order_no: string
+  user_id: number
+  design_id: number
+  /** 材质标记（透传下单时的 sku，材质选项见 src/config/skus.ts 本地常量） */
+  sku: string
+  qty: number
+  amount: number // 商品金额，元
+  freight: number // 运费，元
+  total: number // 合计，元
+  payment_status: PaymentStatus
+  fulfillment_status: FulfillmentStatus
+  shipping_address: Address
+  design_snapshot: { design_id: number; template_id: number; artwork?: Artwork }
+  logistics_no: string | null
+  reject_reason?: string | null
+  created_at: string
+  updated_at: string
+}
+
+/** 实体卡状态 */
+export type CardStatus = 'inactive' | 'active' | 'lost' | 'disabled'
+
+/** 实体 NFC 卡（server CardService.toView） */
+export interface PhysicalCard {
+  card_id: number
+  public_token: string
+  card_no: string // 卡背编号
+  activation_status: CardStatus
+  bound_profile_name: string | null
+  batch_no: string | null
+  order_id: number
+  created_at?: string
+}
+
+/** 主题（GET /api/themes，SNAKE_CASE） */
+export interface ThemeInfo {
+  theme_id: number
+  code: string // 与本地主题 id 一致：business / minimal-tech
+  name: string
+  availability: string
+}

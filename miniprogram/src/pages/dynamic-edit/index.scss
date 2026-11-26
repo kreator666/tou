@@ -1,0 +1,186 @@
+.dynamic-edit {
+  padding-bottom: 60rpx;
+
+  /* 预览舞台：16:10，与名片页动态区一致 */
+  &__stage {
+    position: relative;
+    margin: 24rpx;
+    width: calc(100% - 48rpx);
+    aspect-ratio: 16 / 10;
+    min-height: 400rpx; /* 手机=200px */
+    border-radius: var(--radius-lg);
+    background: var(--color-bg);
+    overflow: hidden;
+    box-shadow: var(--shadow-card);
+  }
+
+  &__center {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  &__tabs {
+    display: flex;
+    justify-content: center;
+    gap: 20rpx;
+    padding: 8rpx 24rpx 16rpx;
+  }
+
+  &__tab {
+    padding: 12rpx 32rpx;
+    border-radius: 32rpx;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+    background: var(--color-card-bg);
+
+    &--active {
+      color: var(--color-text-inverse);
+      background: var(--color-primary);
+    }
+  }
+
+  &__desc {
+    display: block;
+    margin-top: 16rpx;
+    line-height: 1.7;
+  }
+
+  &__desc-inline {
+    font-size: var(--font-xs);
+  }
+
+  &__btn {
+    margin-top: 20rpx;
+  }
+
+  &__video-meta {
+    margin-top: 16rpx;
+  }
+
+  /* 模板网格 */
+  &__tpl-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20rpx;
+    margin-top: 20rpx;
+  }
+
+  &__tpl {
+    width: calc(50% - 10rpx);
+    border: 3rpx solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    box-sizing: border-box;
+
+    &--active {
+      border-color: var(--color-primary);
+    }
+  }
+
+  &__tpl-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+  }
+
+  &__tpl-name {
+    display: block;
+    text-align: center;
+    padding: 14rpx 0;
+    font-size: var(--font-sm);
+  }
+
+  /* 装饰编辑 */
+  &__decor-edit {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  &__decor {
+    position: absolute;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+
+    &--active {
+      outline: 2px dashed #ff7a00;
+      outline-offset: 4px;
+      border-radius: 4px;
+    }
+  }
+
+  &__decor-lib {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16rpx;
+    margin-top: 20rpx;
+  }
+
+  &__decor-item {
+    width: 120rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8rpx;
+    padding: 16rpx 0;
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+  }
+
+  &__decor-icon {
+    width: 48rpx;
+    height: 48rpx;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+  }
+
+  &__decor-name {
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+  }
+
+  &__decor-bar {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+    margin-top: 24rpx;
+    padding: 16rpx;
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+  }
+
+  &__decor-bar-label {
+    flex: 1;
+    font-size: var(--font-sm);
+  }
+
+  &__bar-btn {
+    width: 120rpx;
+    height: 60rpx;
+    font-size: var(--font-sm);
+    margin: 0;
+  }
+
+  &__footer {
+    margin: 24rpx;
+  }
+}

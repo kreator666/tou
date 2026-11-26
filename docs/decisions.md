@@ -1,0 +1,75 @@
+# 决策记录（ADR）
+
+> 来源：2026-11-25 与产品负责人对齐，基于《透TOU_电子名片与NFC透卡_PRD_v1.0》。
+
+## ADR-001 客户端形态：MVP 做 H5 + 微信小程序，App 延后
+- 用户端：微信小程序（建名片、透卡工坊、下单、我的）。
+- 访客端：H5 落地页为唯一兜底，永不失效。
+- 自有 App（承担 NFC 离线主动读取、Universal Link 唤起）放入后续阶段，架构上预留 App Links / Universal Links 分流逻辑与接口兼容。
+
+## ADR-002 后端技术栈：Java
+- Spring Boot 3 + Spring Security(JWT) + MyBatis-Plus + PostgreSQL + Redis。
+- 微信生态对接使用 wx-java（binarywang）SDK。
+
+## ADR-003 写卡方式：出厂前由我方写卡，交付即已写入
+- 流程：用户下单 → 生成卡片 token → 生产环节写卡（URI + 可选 Text 记录）→ 读写校验 → 发货。
+- 用户收到卡后在小程序内激活（碰卡或扫码进入落地页确认绑定）。
+- 后台需有 NFC 写卡任务管理与校验结果记录（card_write_task）。
+
+## ADR-004 NFC 样品采购即刻启动（M0）
+- 采购 NTAG213 / NTAG215 / NTAG216 样品及透明卡基，做兼容矩阵实测。
+
+## ADR-005 商业参数配置化
+- 定价、运费、制作时效、AI 生成免费额度、视频存储带宽计费标准等，全部不落硬编码：
+  - 默认值放 `application.yml`；
+  - 运行期可改值放数据库 `sys_config` 表，后台可维护；
+  - 读取顺序：DB 覆盖 > 配置文件默认。
+
+## ADR-006 短视频功能暂停，仅保留设计与扩展槽位
+- 原因：视频上传/转码/存储/带宽是持续性成本（云 VOD 按量计费），MVP 阶段性价比低。
+- M1 不含：视频上传、云点播转码、多码率播放。
+- 保留槽位：
+  - 数据模型保留 `media` 表（type/source/transcoding_status 字段不变），后续接入无需改表；
+  - 接口保留 `POST /api/media/uploads` 路由位（M1 返回 501 + 配置开关）；
+  - H5 名片页与小程序播放区组件按"封面+占位区"设计，视频能力由 `sys_config` 开关控制；
+  - 访客首屏改为：文本 + 封面 + Canvas 二维动画（见 ADR-007）。
+- 恢复时点：M2 之后按运营数据评估，届时再接云 VOD。
+- 修订（2026-11-26）：**动态展示区背景视频局部恢复**——名片动态区三种展示方式之一为"上传视频"，
+  限制 ≤15 秒、≤20MB、mp4/mov/webm，本地存储、静音循环播放，不经云转码；
+  完整视频功能（转码/多码率/长视频/VOD）仍按本条暂停。由 sys_config.video_enabled 控制。
+
+## ADR-007 名片动画 = Canvas 程序化二维动画（非大模型生成）
+- 方案：用户上传照片 → 抠图 → Canvas 2D 像素化/二维化 → 程序化二维动画（呼吸、弹跳、走动、粒子等）。
+- 不使用大模型生成动画；AI 仅可能用于抠图环节（亦可纯算法）。
+- 参考实现：本机 `D:\agent\tinyworld`（成熟实现，229 commits）：
+  - 二维化管线 `web/src/game/pixelate.ts`：众数采样降采样 → popularity 调色板量化(32色) → 3×3 众数滤波去杂色，纯函数零依赖，可直接抽离；
+  - 动画引擎 `web/src/components/PixelRoom.tsx`：requestAnimationFrame + 正弦变换的程序化动画，30fps 限帧 + 离屏缓存 + IntersectionObserver 暂停，移动端性能策略成熟；
+  - 抠图参考 `web/scripts/process-character-backgrounds.mjs`（白底洪水填充）。
+- 差异点（tinyworld 输入是透明底立绘，我们输入是真实照片）：需在管线前加"照片抠图"环节（算法抠图或 AI 抠图 API），且调色板/采样参数需针对照片调参。
+- 归属确认：tinyworld 无 LICENSE（private），默认按自有项目处理，复用前与作者（kreator666）确认。
+
+## ADR-008 名片即时可用，实体卡出厂自动绑定（取消手动激活）
+- 背景：卡就是名片，用户批量制卡（一次多张），逐个激活体验不可接受。
+- 规则：
+  - 用户保存名片资料后，名片立即获得 profile 级公开 token（短链/二维码），电子版随时可展示分享，不依赖任何实体卡。
+  - 实体卡在写卡/发货环节由服务端自动绑定下单人的名片并置为 active，收卡即碰即用，无需手动激活。
+  - 同一名片可绑定多张实体卡（批量制卡）。
+  - 保留挂失/解绑能力；activate 接口保留但幂等（兼容空白卡库存等未来场景）。
+- 影响：physical_card.activation_status 的 inactive 仅为出厂中间态；/api/p/{token} 同时支持解析 profile token 与 card token。
+
+## ADR-009 名片动态展示区：三种展示方式 + 装饰层
+- 三种方式（用户可选，存 profile.dynamic_config）：
+  1. **Canvas 卡通小人**（默认）：头像特征提取生成，见 ADR-007；
+  2. **上传视频**：≤15s/≤20MB/mp4-mov-webm，本地存储、静音循环（ADR-006 修订）；
+  3. **模板**：内置 4 款设计模板（商务深蓝/极简光晕/暖橙杂志/暗夜霓虹）= 背景 + 头像摆位 + 名字头衔版式。
+- 装饰层：8 种 SVG 装饰（star/ring/dots/sparkle/wave/bolt/heart/leaf），归一化坐标摆放、缩放 0.5–2、≤10 个，叠加于所有模式之上。
+- 模板与装饰定义在 miniprogram/src/dynamic/ 与 h5/src/dynamic/ 双端各一份，逐行一致（文件头有同步警告注释）。
+- 数据契约：dynamicConfig 经 GET /api/p/{token} 下发；PUT profiles 覆盖式更新（服务端校验 mode 枚举/坐标范围）。
+
+## ADR-009 修订（2026-11-26）动态模板 = 生成式艺术背景 + 卡通小人
+- 模板与 Canvas 小人合并为一个功能：模板不再是静态背景图，而是「生成式艺术动态背景 + 特征卡通小人 + 名字头衔」的合成体。
+- 四款动态模板（参考 Tyler Hobbs Fidenza 流场、Gustavson Simplex 噪声、particles.js 星网）：
+  flow-ink 流墨（粒子流场拖尾）/ aurora-wave 极光（噪声光带）/ star-web 星网（粒子连线）/ lava-neon 霓虹熔岩（发光 metaball）。
+- 背景由 seeded PRNG（seed=displayName）驱动：同一人永远生成同一背景（"算法生成，独一无二"），纯 Canvas 2D 实现，30fps/DPR≤2/滚出暂停/省流静态帧。
+- 编辑页改为两个 tab：动态模板 / 上传视频；旧模板 id 前端映射兼容（biz-navy→flow-ink 等）。
+- genart 引擎（noise.ts/engine.ts）与 templates.ts 双端（miniprogram/h5）逐行一致。

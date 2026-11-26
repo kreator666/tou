@@ -1,0 +1,75 @@
+.workshop {
+  padding-bottom: 40rpx;
+
+  &__tabs {
+    white-space: nowrap;
+    padding: 24rpx;
+    box-sizing: border-box;
+  }
+
+  &__tab {
+    display: inline-block;
+    padding: 12rpx 32rpx;
+    margin-right: 16rpx;
+    border-radius: 32rpx;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+    background: var(--color-card-bg);
+
+    &--active {
+      color: var(--color-text-inverse);
+      background: var(--color-primary);
+    }
+  }
+
+  &__grid {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0 16rpx;
+  }
+
+  &__empty {
+    text-align: center;
+    padding: 80rpx 0;
+  }
+}
+
+.tpl-card {
+  width: calc(50% - 16rpx);
+  margin: 8rpx;
+  background: var(--color-card-bg);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  box-sizing: border-box;
+
+  &__preview {
+    height: 200rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__preview-text {
+    color: rgba(255, 255, 255, 0.85);
+    font-size: 64rpx;
+    font-weight: 700;
+  }
+
+  &__info {
+    padding: 20rpx 24rpx;
+  }
+
+  &__name {
+    display: block;
+    font-size: var(--font-md);
+    font-weight: 600;
+  }
+
+  &__cat {
+    display: block;
+    margin-top: 6rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+  }
+}

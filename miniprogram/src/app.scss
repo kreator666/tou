@@ -1,0 +1,100 @@
+// 全局样式：仅放跨页面通用的基础类，颜色一律走主题 CSS 变量（ADR 主题体系）
+
+page {
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+}
+
+/* ---- 通用卡片 ---- */
+.card {
+  background: var(--color-card-bg);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 32rpx;
+  margin: 24rpx;
+}
+
+/* ---- 按钮 ---- */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  border-radius: var(--radius-md);
+  font-size: var(--font-md);
+  border: none;
+
+  &::after {
+    border: none;
+  }
+
+  &--primary {
+    background: var(--color-primary);
+    color: var(--color-text-inverse);
+  }
+  &--accent {
+    background: var(--color-accent);
+    color: var(--color-text-inverse);
+  }
+  &--ghost {
+    background: transparent;
+    color: var(--color-primary);
+    border: 1px solid var(--color-primary);
+  }
+  &--danger {
+    background: var(--color-danger);
+    color: var(--color-text-inverse);
+  }
+  &--disabled {
+    opacity: 0.5;
+  }
+}
+
+/* ---- 表单 ---- */
+.form-item {
+  margin-bottom: 28rpx;
+
+  &__label {
+    display: block;
+    font-size: var(--font-sm);
+    color: var(--color-text-secondary);
+    margin-bottom: 12rpx;
+  }
+
+  &__input {
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+    padding: 20rpx 24rpx;
+    font-size: var(--font-md);
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* ---- 文本 ---- */
+.text-secondary {
+  color: var(--color-text-secondary);
+  font-size: var(--font-sm);
+}
+.text-title {
+  font-size: var(--font-lg);
+  font-weight: 600;
+}
+
+/* ---- 布局 ---- */
+.row {
+  display: flex;
+  align-items: center;
+}
+.row--between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ---- H5 端 tabBar 微调 ---- */
+/* 纯文字 tabBar（无 iconPath）时，Taro h5 会渲染空 <img> 占位框，隐藏之；
+   weui-tabbar__icon 类名仅存在于 H5 端，不影响小程序 */
+.weui-tabbar__icon[src=''],
+.weui-tabbar__icon:not([src]) {
+  display: none;
+}

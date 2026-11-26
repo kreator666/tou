@@ -1,0 +1,35 @@
+.activate-page {
+  padding-bottom: 40rpx;
+
+  &__notice {
+    display: block;
+    line-height: 1.7;
+  }
+
+  &__field {
+    margin-top: 24rpx;
+  }
+
+  &__row {
+    margin-top: 16rpx;
+  }
+
+  &__submit {
+    margin-top: 28rpx;
+  }
+
+  &__bound {
+    display: block;
+    margin-top: 20rpx;
+  }
+
+  &__nfc {
+    display: flex;
+    flex-direction: column;
+    gap: 20rpx;
+  }
+
+  &__nfc-tip {
+    line-height: 1.6;
+  }
+}

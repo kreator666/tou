@@ -1,0 +1,16 @@
+{
+  "description": "透 TOU 微信小程序（用户端）",
+  "miniprogramRoot": "dist/",
+  "compileType": "miniprogram",
+  "appid": "touristappid",
+  "projectname": "tou-miniprogram",
+  "setting": {
+    "es6": false,
+    "postcss": false,
+    "minified": false,
+    "urlCheck": false,
+    "enhance": false,
+    "compileHotReLoad": false
+  },
+  "libVersion": "latest"
+}

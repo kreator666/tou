@@ -1,0 +1,23 @@
+// H5 桌面端整体容器约束（≥768px）：Taro 应用限宽 520px 居中，两侧浅灰背景
+// 仅 H5 端引入（见 h5-desktop.h5.ts / h5-desktop.weapp.ts 平台差异文件），weapp 不受影响。
+//
+// Taro h5 实际 DOM（@tarojs/router handleAppMountWithTabbar）：
+//   body > #container.taro-tabbar__container（height:100% 的 flex 列）
+//     ├─ .taro-tabbar__panel > #app.taro_router > 各页面
+//     └─ .taro-tabbar__tabbar（tabBar，非 fixed，随 container 限宽自然居中）
+// 因此约束 #container 即可让页面与 tabBar 一起居中。
+
+@media (min-width: 768px) {
+  body {
+    /* 两侧浅灰背景（贴合两套主题的中性灰） */
+    background: #e9edf2;
+  }
+
+  #container.taro-tabbar__container {
+    /* 大写 PX：阻止 Taro pxtransform 转 rem，保证桌面下恒为 520 物理像素 */
+    max-width: 520PX;
+    margin: 0 auto;
+    background: #f5f6f8;
+    box-shadow: 0 0 32rpx rgba(27, 42, 74, 0.10);
+  }
+}

@@ -1,0 +1,16 @@
+.decoration-layer {
+  position: absolute;
+  /* 显式定位代替 inset:0（旧 webview 兼容，见 TemplateStage 注释） */
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none; /* 展示层不拦截触摸，编辑器内用独立可交互层 */
+
+  &__item {
+    position: absolute;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+  }
+}
