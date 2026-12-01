@@ -468,6 +468,19 @@ a {
   font-size: 12px;
 }
 
+/* 落地页底部注册 CTA（跳转 C 端应用注册页） */
+.cta-create {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 8px 18px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 13px;
+  text-decoration: none;
+  color: inherit;
+  opacity: 0.85;
+}
+
 .brand {
   opacity: 0.7;
 }

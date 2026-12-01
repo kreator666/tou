@@ -18,12 +18,19 @@ export default defineConfig(async (merge) => {
     sourceRoot: 'src',
     // 双端产物分目录：weapp -> dist/（开发者工具导入），h5 -> dist-h5/（静态托管）
     outputRoot: process.env.TARO_ENV === 'h5' ? 'dist-h5' : 'dist',
+    // TARO_APP_* 无条件注入产物：未设置时替换为空串（走 src/config 里的默认值分支）。
+    // 缺了这层，未设置的变量会以 process.env.XXX 字面量残留在产物里，
+    // 浏览器运行时 process is not defined，整个应用白屏
+    defineConstants: {
+      'process.env.TARO_APP_API_BASE': JSON.stringify(process.env.TARO_APP_API_BASE || ''),
+      'process.env.TARO_APP_MOCK': JSON.stringify(process.env.TARO_APP_MOCK || ''),
+      'process.env.TARO_APP_SHARE_BASE': JSON.stringify(process.env.TARO_APP_SHARE_BASE || ''),
+    },
     // '@' 别名指向 src（与 tsconfig paths 一致）
     alias: {
       '@': path.resolve(__dirname, '..', 'src'),
     },
     plugins: [],
-    defineConstants: {},
     copy: {
       patterns: [],
       options: {},
@@ -45,7 +52,8 @@ export default defineConfig(async (merge) => {
       },
     },
     h5: {
-      publicPath: '/',
+      // 部署子路径时用 TARO_PUBLIC_PATH 覆盖（如 TARO_PUBLIC_PATH=/tou-app/ pnpm build:h5）
+      publicPath: process.env.TARO_PUBLIC_PATH || '/',
       staticDirectory: 'static',
       // hash 路由：刷新/直链不依赖服务端 rewrite，静态托管即可用
       router: {

@@ -17,8 +17,17 @@ export const API_BASE =
  */
 export const MOCK_ENABLED = process.env.TARO_APP_MOCK !== 'false'
 
-/** 短链域名（NFC 卡 URI 前缀），对应架构文档 t.* 短域名 */
-export const SHORT_LINK_BASE = 'https://t.tou.example/c'
+/**
+ * 分享短链前缀（名片公开落地页，NFC 卡写入的亦是此链接，ADR-008）。
+ * - 生产构建：默认当前 ECS 部署地址（见 deploy/aliyun-ecs.md）
+ * - 本地 dev：默认 h5 落地页 dev 端口（h5/ vite 默认 5173）
+ * - 均可用 TARO_APP_SHARE_BASE 覆盖；自有短域名 t.* 上线后统一切换
+ */
+export const SHORT_LINK_BASE =
+  process.env.TARO_APP_SHARE_BASE ||
+  (process.env.NODE_ENV === 'development'
+    ? 'http://localhost:5173/c'
+    : 'https://comedyclaw.cn/tou/c')
 
 /** 后端源站（从 API_BASE 推导）：/uploads/** 静态资源拼接用 */
 const API_ORIGIN = API_BASE.startsWith('http') ? API_BASE.replace(/\/api\/?$/, '') : ''

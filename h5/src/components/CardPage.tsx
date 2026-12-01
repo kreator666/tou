@@ -14,6 +14,11 @@ import DecorationsLayer from '../dynamic/DecorationsLayer'
 import StaticAvatar from './StaticAvatar'
 import WeChatBanner from './WeChatBanner'
 
+// C 端应用入口（注册/登录页）：生产与落地页同源（/tou-app）；
+// 本地 dev 默认 Taro H5 dev 端口 5180，均可用 VITE_APP_BASE 覆盖
+const APP_BASE =
+  import.meta.env.VITE_APP_BASE ?? (import.meta.env.DEV ? 'http://localhost:5180' : '/tou-app')
+
 // 名片页(对照 PRD 原型第 7 屏「访客看到的完整名片页」):
 // 品牌顶栏 → 横向名片头部(圆角方形头像) → 16:9 动态展示区(动画/视频槽位)
 // → 4 个图标联系按钮 → 关于我 → 联系方式列表
@@ -341,6 +346,9 @@ export default function CardPage({ token, data }: CardPageProps) {
       </section>
 
       <footer className="footer">
+        <a className="cta-create" href={`${APP_BASE}/#/pages/login/index?mode=register`}>
+          我也要创建透 TOU 名片 →
+        </a>
         <p className="brand">由 透 TOU 提供 · 碰一碰,认识我</p>
       </footer>
 

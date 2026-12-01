@@ -9,6 +9,11 @@
     <meta name="format-detection" content="telephone=no,email=no" />
     <title>透 TOU</title>
     <script>
+      // 在 Taro 路由启动前暂存原始 hash：H5 hash 路由会把入口 URL 的 query
+      // （如 #/pages/login/index?mode=register）规范化掉，页面侧需从暂存值兜底解析
+      window.__TOU_ENTRY_HASH__ = window.location.hash
+    </script>
+    <script>
       // 兼容老机型：Promise 等基础 polyfill 由构建注入，这里仅占位说明
     </script>
   </head>

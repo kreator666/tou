@@ -20,6 +20,8 @@ export interface PageResult<T = any> {
 export interface User {
   user_id: number
   phone: string
+  /** 邮箱（密码注册账号的登录名，验证码账号可能为空） */
+  email?: string
   nickname: string
   avatar?: string
   /** 服务端主题偏好（theme 表数值 ID，与本地主题 code 的映射见 api/user.ts） */

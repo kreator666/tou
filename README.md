@@ -36,7 +36,7 @@ cd server && mvn -q -DskipTests package
 java -jar target/tou-server.jar
 #    使用 55432 端口映射时：
 DB_URL="jdbc:postgresql://localhost:55432/tou" java -jar target/tou-server.jar
-#    冒烟验证（应用启动后）：bash scripts/smoke.sh（24 项断言）
+#    冒烟验证（应用启动后）：bash scripts/smoke.sh（42 项断言）
 
 # 3. H5 落地页（默认端口 5173，与后端 h5_base_url 种子配置一致）
 cd h5 && pnpm install && pnpm dev
@@ -57,7 +57,7 @@ cd miniprogram && pnpm install && pnpm dev:weapp
 | `h5/` | `VITE_USE_MOCK=true pnpm dev` | 缺省即真接口（vite 代理 /api→8080） |
 | `admin/` | 缺省即 mock | `VITE_USE_MOCK=false pnpm dev` |
 | `miniprogram/` | 缺省即 mock（`src/mock/`） | `TARO_APP_MOCK=false pnpm dev:weapp`（`TARO_APP_API_BASE` 可改后端地址，默认 `http://localhost:8080/api`） |
-| `server/` | — | C 端任意手机号 + 验证码 `123456` 登录（dev 固定） |
+| `server/` | — | C 端手机验证码 `123456`（dev 固定）或手机号/邮箱+密码注册登录（ADR-010） |
 
 契约要点：统一信封 `{code,message,data}`；分页 `{list,total,page,size}`；
 除 `/api/p/{token}` 与 `/api/config/public` 为驼峰 Map 外，全局 Jackson SNAKE_CASE；
@@ -69,3 +69,10 @@ cd miniprogram && pnpm install && pnpm dev:weapp
 下单（模拟支付）→ 后台预检/写卡任务/发货 → 收卡激活 → 碰卡访问。
 
 视频功能本期暂停（ADR-006，槽位已留）；名片动画为 Canvas 程序化二维动画（ADR-007）。
+
+## 部署
+
+已部署到阿里云 ECS（47.86.55.179，与 comedyclaw.cn 共用 443 路径分流）：
+
+- 落地页 `https://comedyclaw.cn/tou/` · 管理后台 `/tou-admin/` · C 端 H5 `/tou-app/` · API `/api/`
+- 架构、发布流程（含 Windows Git Bash 构建注意事项）、服务器布局详见 [deploy/aliyun-ecs.md](deploy/aliyun-ecs.md)

@@ -27,7 +27,7 @@ pnpm build:h5
 ## H5 端说明
 
 - **访问入口**：`http://localhost:5180/`（hash 路由，未登录自动跳 `#/pages/login/index`）。
-- **登录方式**：手机号 + 验证码（开发环境后端固定 `123456`）；微信一键登录按钮仅小程序端渲染，H5 端隐藏并显示提示文案。
+- **登录方式**：验证码登录（手机号 + 验证码，开发环境后端固定 `123456`）/ 密码登录 / 注册（手机号或邮箱 + 密码 8-64 位，注册即登录，ADR-010）；微信一键登录按钮仅小程序端渲染，H5 端隐藏并显示提示文案。
 - **API 代理**：H5 dev 下前端请求相对路径 `/api`，由 devServer 代理到 `http://localhost:8080`（`config/index.ts` 的 `h5.devServer.proxy`），免跨域；生产与后端同源反代即可，也可用 `TARO_APP_API_BASE` 指定完整地址。
 - **端口约定**：5180（本工程 H5），避开 h5/ 落地页 5173、admin/ 5174。
 - **桌面端限宽**：≥768px 视口下应用整体限宽 520px 居中（含 tabBar），两侧浅灰背景；实现为平台差异文件 `src/styles/h5-desktop.{h5,weapp}.ts` + `h5-desktop.scss`（weapp 构建为空实现不受影响）。注意约束目标是 `#container.taro-tabbar__container`（Taro h5 的 body 直接子节点，panel+tabBar 的 flex 父容器），宽度用 `520PX`（大写阻止 pxtransform 转 rem）。
@@ -94,7 +94,7 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 | `pages/workshop/index` | tab·透卡工坊：模板库（商务/科技/动漫/美漫分类） |
 | `pages/orders/index` | tab·订单：订单列表 + 状态标签 |
 | `pages/mine/index` | tab·我的：用户信息、主题切换、功能入口 |
-| `pages/login/index` | 登录：手机号+验证码；微信一键登录为 TODO |
+| `pages/login/index` | 登录/注册：验证码登录 · 密码登录 · 手机号/邮箱注册（ADR-010）；微信一键登录为 TODO |
 | `pages/profile-edit/index` | 编辑资料：头像上传（像素化预览）+ 全字段表单 + 字段级可见性 |
 | `pages/profile-share/index` | 分享：名片级 public_token 短链（ADR-008 创建即有，不依赖实体卡）+ 复制 + canvas 二维码占位 |
 | `pages/workshop-designer/index` | 设计器：canvas 2d 正反面、图层拖动、安全区/禁印区、保存/预检 |
@@ -112,6 +112,7 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 |---|---|
 | `POST /api/auth/sms-code` | 发送短信验证码 |
 | `POST /api/auth/login` | 手机号+验证码登录（JWT） |
+| `POST /api/auth/register` / `POST /api/auth/login-password` | 手机号/邮箱+密码注册（注册即登录）/登录（ADR-010） |
 | `GET /api/users/me` | 当前用户信息 |
 | `PUT /api/users/me/theme` | 同步主题偏好 |
 | `GET /api/profiles/mine` | 我的名片 |
@@ -131,7 +132,7 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 
 ## 遗留 TODO
 
-- **微信一键登录**：需已认证小程序资质，`pages/login/index.tsx` 已留 TODO。
+- **微信一键登录/绑定**：需已认证小程序资质，`pages/login/index.tsx` 已留 TODO；后端 `wechat_openid` 槽位已建（ADR-010），小程序上线后连同已有账号绑定一并接。
 - **真实微信支付**：`POST /api/orders/{id}/mock-pay` 仅联调用；正式环境替换为 `Taro.requestPayment`，以 `/api/pay/wechat/notify` 回调为准（`src/api/order.ts` 注释）。
 - **真实二维码**：分享页与设计器当前为自绘伪二维码占位（`src/utils/pseudoQr.ts`），正式版接入 uqrcode 等轻量库。
 - **weapp 端网络图片像素化**：生产环境需把后端域名配入小程序 downloadFile 合法域名（dev 工具关闭 urlCheck 即可）。

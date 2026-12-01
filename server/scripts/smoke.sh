@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# 透 TOU 后端冒烟脚本：admin 登录 → 用户验证码登录 → 创建名片 → 激活拿 token
-# → /api/p/{token} → 公开配置 → 保存设计 → 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填
+# 透 TOU 后端冒烟脚本：admin 登录 → 用户验证码登录 → 密码注册/登录（ADR-010）→
+# 创建名片 → 激活拿 token → /api/p/{token} → 公开配置 → 保存设计 → 下单 →
+# mock-pay → admin 审核 → 写卡任务 → 发货回填
 # 用法：bash scripts/smoke.sh [base_url]   （默认 http://localhost:8080）
 # 注意（Windows Git Bash）：
 #   1. curl 内联中文参数会被转码 → 含中文的请求体一律写临时文件 --data-binary
@@ -73,6 +74,24 @@ echo "{\"phone\":\"$PHONE\",\"code\":\"123456\"}" > "$TMP/login.json"
 LOGIN_RES=$(post /api/auth/login "" "$TMP/login.json")
 check "验证码登录" "$LOGIN_RES" '"code":0'
 USER_TOKEN=$(jsonget "['data']['token']")
+
+echo "=== 2.5 密码注册/登录（手机号/邮箱，ADR-010）==="
+REG_EMAIL="smoke$(date +%s)@tou.dev"
+echo "{\"account\":\"$REG_EMAIL\",\"password\":\"pass123456\"}" > "$TMP/reg.json"
+REG_RES=$(post /api/auth/register "" "$TMP/reg.json")
+check "邮箱注册（注册即登录）" "$REG_RES" '"code":0'
+check "注册返回 email 字段" "$REG_RES" "\"email\":\"$REG_EMAIL\""
+PWD_RES=$(post /api/auth/login-password "" "$TMP/reg.json")
+check "邮箱密码登录" "$PWD_RES" '"code":0'
+echo '{"account":"smoke@tou.dev","password":"wrong-pass"}' > "$TMP/bad.json"
+BAD_RES=$(post /api/auth/login-password "" "$TMP/bad.json")
+check "密码错误被拒绝" "$BAD_RES" '"code":400'
+DUP_RES=$(post /api/auth/register "" "$TMP/reg.json")
+check "重复注册被拒绝" "$DUP_RES" '"code":400'
+REG_PHONE="137$(date +%s | tail -c 9)"
+echo "{\"account\":\"$REG_PHONE\",\"password\":\"pass123456\"}" > "$TMP/regp.json"
+REGP_RES=$(post /api/auth/register "" "$TMP/regp.json")
+check "手机号密码注册" "$REGP_RES" '"code":0'
 
 echo "=== 3. 创建名片 ==="
 cat > "$TMP/profile.json" <<'EOF'

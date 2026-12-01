@@ -23,6 +23,8 @@ const DB_KEY = 'tou_mock_db_v2'
 
 interface MockDb {
   user: User
+  /** 密码注册账号的演示密码（仅 mock 环境内存/存储，不对齐真实后端） */
+  mockPassword?: string
   profile: Profile | null
   templates: Template[]
   themes: ThemeInfo[]
@@ -37,6 +39,11 @@ interface MockDb {
 const CARD_W = 85.6
 const CARD_H = 54
 const SAFE = 3
+
+/** 账号格式：手机号 / 邮箱（与后端 AccountService、登录页校验同规则） */
+const PHONE_RE = /^1\d{10}$/
+const EMAIL_RE = /^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
+const ACCOUNT_RE = new RegExp(`${PHONE_RE.source}|${EMAIL_RE.source}`)
 
 function seed(): MockDb {
   return {
@@ -267,6 +274,29 @@ export async function mockRequest<T>(options: MockRequestOptions): Promise<ApiEn
     d.user.phone = data.phone
     persist()
     return ok({ token: `mock-token-${data.phone}`, user: d.user })
+  }
+  if (url === '/auth/register' && method === 'POST') {
+    const acc = String(data?.account || '')
+    const pwd = String(data?.password || '')
+    if (!ACCOUNT_RE.test(acc)) return fail(400, '账号需为手机号或邮箱')
+    if (pwd.length < 8 || pwd.length > 64) return fail(400, '密码长度需 8-64 位')
+    if (PHONE_RE.test(acc)) {
+      d.user.phone = acc
+      d.user.nickname = `用户${acc.slice(-4)}`
+    } else {
+      d.user.email = acc
+      d.user.nickname = acc.split('@')[0]
+    }
+    d.mockPassword = pwd
+    persist()
+    return ok({ token: `mock-token-${acc}`, user: d.user })
+  }
+  if (url === '/auth/login-password' && method === 'POST') {
+    const acc = String(data?.account || '')
+    const pwd = String(data?.password || '')
+    if (acc !== d.user.phone && acc !== d.user.email) return fail(400, '账号或密码错误')
+    if (d.mockPassword ? pwd !== d.mockPassword : pwd.length < 8) return fail(400, '账号或密码错误')
+    return ok({ token: `mock-token-${acc}`, user: d.user })
   }
 
   // 以下接口需要登录态

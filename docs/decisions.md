@@ -73,3 +73,14 @@
 - 背景由 seeded PRNG（seed=displayName）驱动：同一人永远生成同一背景（"算法生成，独一无二"），纯 Canvas 2D 实现，30fps/DPR≤2/滚出暂停/省流静态帧。
 - 编辑页改为两个 tab：动态模板 / 上传视频；旧模板 id 前端映射兼容（biz-navy→flow-ink 等）。
 - genart 引擎（noise.ts/engine.ts）与 templates.ts 双端（miniprogram/h5）逐行一致。
+
+## ADR-010 C 端认证三通道：验证码自动注册 + 手机号/邮箱密码账号 + 微信绑定预留
+- 背景：微信一键登录需已认证小程序资质（M1 无），但 C 端上线前需要完整账号体系，且后期要能绑定微信。
+- 决策：
+  - 保留短信验证码登录（自动注册，dev 固定 123456）不动。
+  - 新增密码通道：`POST /api/auth/register`（手机号或邮箱 + 密码 8-64 位，注册即登录）与 `POST /api/auth/login-password`；BCrypt 复用管理员管线（`SecurityConfig` 的 `PasswordEncoder`）。
+  - `sys_user` 加 `email` 列 + 唯一索引（V5，PG 唯一索引允许多 NULL，验证码存量账号不受影响）；`password` 列从仅管理员扩展为与 C 端共用。
+  - 防账号探测：账号不存在 / 未设密码（验证码注册账号）/ 密码错误统一报「账号或密码错误」。
+  - 微信绑定延后：`wechat_openid`/`wechat_unionid` 槽位已在 V1 预留，小程序上线后加绑定/解绑接口，与 `/api/auth/wechat` 一并接 wx-java。
+- 影响：小程序登录页改为三 tab（验证码登录 / 密码登录 / 注册）；mock 层同步实现注册与密码登录。
+- TODO(生产)：注册前短信/邮箱二次验证防冒占，与短信服务商/SMTP 同批接入；「已登录账号设置密码」接口后续按需补。

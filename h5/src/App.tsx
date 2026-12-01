@@ -7,8 +7,9 @@ import RestrictedPage from './components/RestrictedPage'
 
 // 路由:/c/:token(NFC 短链落地页)与 /p/:token(预览)均渲染名片页;
 // 未引入路由库,首屏体积优先
+// 部署在子路径时(如 /tou/,vite --base),pathname 带前缀,故不锚定开头
 function parseToken(pathname: string): string | null {
-  const m = pathname.match(/^\/(?:c|p)\/([A-Za-z0-9_-]+)\/?$/)
+  const m = pathname.match(/\/(?:c|p)\/([A-Za-z0-9_-]+)\/?$/)
   return m ? m[1] : null
 }
 
@@ -69,7 +70,8 @@ function BrandHome() {
 
   const go = () => {
     const t = token.trim()
-    if (t) window.location.assign(`/c/${encodeURIComponent(t)}`)
+    // BASE_URL 由 vite --base 注入(默认 /,子路径部署时为 /tou/ 等)
+    if (t) window.location.assign(`${import.meta.env.BASE_URL}c/${encodeURIComponent(t)}`)
   }
 
   return (

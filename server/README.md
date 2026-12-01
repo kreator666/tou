@@ -37,6 +37,7 @@ bash scripts/smoke.sh
 |---|---|---|
 | 后台管理员 | `admin` / `admin123` | BCrypt 存储，`POST /api/admin/auth/login` |
 | C 端用户 | 任意手机号 + 验证码 `123456` | dev 环境固定验证码，响应中返回 `devCode` 提示 |
+| C 端密码账号 | 手机号或邮箱 + 密码（8-64 位） | ADR-010 `POST /api/auth/register` 注册即登录；注册无二次验证（生产接短信/邮箱验证 TODO） |
 
 ## 接口清单
 
@@ -49,7 +50,9 @@ bash scripts/smoke.sh
 |---|---|---|
 | POST | `/api/auth/sms-code` | 发送验证码（匿名，dev 固定 123456，60s 频控） |
 | POST | `/api/auth/login` | 验证码登录 → `{token, user}`（匿名，自动注册） |
-| POST | `/api/auth/wechat` | 微信登录（501 占位 TODO） |
+| POST | `/api/auth/register` | 手机号/邮箱 + 密码注册（8-64 位，注册即登录）→ `{token, user}`（匿名，ADR-010） |
+| POST | `/api/auth/login-password` | 手机号/邮箱 + 密码登录 → `{token, user}`（匿名；未设密码的验证码账号同样报「账号或密码错误」） |
+| POST | `/api/auth/wechat` | 微信登录（501 占位 TODO，绑定一并接） |
 | GET | `/api/users/me` | 当前用户信息 |
 | PUT | `/api/users/me/theme` | 同步主题偏好 `{themeId}` |
 | POST | `/api/profiles` | 创建名片（首个自动设主名片；ADR-008 创建即生成 public_token） |
@@ -110,7 +113,7 @@ bash scripts/smoke.sh
 server/
 ├── pom.xml                          # Spring Boot 3.3 / Java 17 / MyBatis-Plus / Flyway / jjwt
 ├── docker-compose.dev.yml           # 开发机 5432 端口冲突时的端口覆盖（不动 deploy 原文件）
-├── scripts/smoke.sh                 # 端到端冒烟脚本（28 项断言）
+├── scripts/smoke.sh                 # 端到端冒烟脚本（42 项断言）
 ├── data/uploads/                    # 上传文件本地存储（M1；OSS 留 TODO）
 └── src/main/
     ├── java/com/tou/server/
@@ -128,7 +131,7 @@ server/
     │   └── admin/                   # 后台：登录/仪表盘/订单/预检/写卡/售后/配置/审计
     └── resources/
         ├── application.yml
-        └── db/migration/            # V1 建表 / V2 种子 / V3 profile 公开 token（ADR-008）/ V4 dynamic_config + video_enabled=true（ADR-006 修订）
+        └── db/migration/            # V1 建表 / V2 种子 / V3 profile 公开 token（ADR-008）/ V4 dynamic_config + video_enabled=true（ADR-006 修订）/ V5 sys_user.email + 密码复用（ADR-010）
 ```
 
 ## 关键设计
@@ -139,11 +142,13 @@ server/
 - **状态枚举**：订单/设计/写卡/售后状态直接用中文枚举值存储（与管理后台契约一致）；实体卡 `activation_status` 用小写英文（inactive/active/lost/disabled），`/api/p` 映射为 ACTIVE/LOST/INACTIVE。
 - **命名策略**：Jackson 全局 SNAKE_CASE（后台/小程序契约）；`/api/p/{token}` 与 `/api/config/public` 用 Map 显式输出驼峰键（H5 契约）。
 - **审计**：下单/支付/激活/挂失/审核/发货/写卡/换卡/配置变更全部写 audit_log。
+- **C 端认证三通道（ADR-010）**：①短信验证码（自动注册，dev 固定 123456）；②手机号/邮箱 + 密码（`/api/auth/register` 注册即登录、`/api/auth/login-password`，BCrypt 复用管理员管线，账号不存在/密码为空/密码错误统一报「账号或密码错误」防账号探测）；③微信登录（TODO）。`wechat_openid`/`wechat_unionid` 槽位已在 V1 预留，小程序上线后加绑定/解绑接口。
 - **动态展示区（dynamic_config，ADR-006 修订）**：`{mode:"canvas|video|template", video_url?, poster_url?, template_id?, decorations?:[{id,x,y,scale}]}`；校验：mode 必填枚举、video 模式必有 video_url、decorations ≤10 且 x/y∈[0,1]、scale∈[0.5,2]，非法 400。背景短视频仅局部恢复（≤15s 前端约束/≤20MB/mp4·mov·webm/本地存储），完整视频功能（转码/VOD）仍暂停。
 
 ## 遗留 TODO
 
-- 微信登录（`/api/auth/wechat` 501 占位）与微信支付（`/api/pay/wechat/notify` 501 占位）：接 wx-java SDK。
+- 微信登录（`/api/auth/wechat` 501 占位）与微信支付（`/api/pay/wechat/notify` 501 占位）：接 wx-java SDK；已有账号绑定/解绑微信（openid 槽位已留，ADR-010）一并实现。
+- 注册二次验证（ADR-010）：生产环境注册前需短信/邮箱验证防冒占，与短信服务商/SMTP 接入同批。
 - 视频能力恢复：media 表/上传路由/sys_config 开关槽位已留，接云 VOD（ADR-006）。
 - 上传改 OSS 直传 + CDN；`/c/{token}` UA 细分（微信内跳小程序 / App 唤起预留）。
 - 短信服务商接入（生产环境验证码不再固定）。

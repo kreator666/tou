@@ -20,9 +20,11 @@ public class SysUser {
     private Long userId;
     /** 手机号（C 端登录名） */
     private String phone;
+    /** 邮箱（C 端密码登录名，可选） */
+    private String email;
     /** 后台登录名（管理员） */
     private String username;
-    /** BCrypt 密码哈希（仅管理员），不下发 */
+    /** BCrypt 密码哈希（管理员与 C 端密码账号共用），不下发 */
     @JsonIgnore
     private String password;
     private String wechatOpenid;
