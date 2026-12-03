@@ -45,6 +45,30 @@ export const TEMPLATES: DynamicTemplate[] = [
     personPos: 'left', textPos: 'right',
     nameColor: '#ffffff', titleColor: '#37e2c8', dark: true,
   },
+  {
+    id: 'silk-flow', name: '流丝', art: 'silk-flow',
+    palette: ['#151a38', '#8ea7f0', '#c9a86a', '#f0a6b8'],
+    personPos: 'right', textPos: 'left',
+    nameColor: '#ffffff', titleColor: '#c9a86a', dark: true,
+  },
+  {
+    id: 'far-mountain', name: '远山', art: 'far-mountain',
+    palette: ['#f5f1e8', '#b8c8d4', '#c96f4a', '#3d5a76'],
+    personPos: 'right', textPos: 'left',
+    nameColor: '#2b3a4a', titleColor: '#c96f4a', dark: false,
+  },
+  {
+    id: 'star-trail', name: '星轨', art: 'star-trail',
+    palette: ['#0a1626', '#67e8f9', '#c9a86a', '#818cf8'],
+    personPos: 'left', textPos: 'right',
+    nameColor: '#ffffff', titleColor: '#67e8f9', dark: true,
+  },
+  {
+    id: 'sea-wave', name: '青海波', art: 'sea-wave',
+    palette: ['#f6f4ec', '#5b7ea6', '#c0564f', '#9db8d2'],
+    personPos: 'center', textPos: 'bottom',
+    nameColor: '#2f4a6b', titleColor: '#c0564f', dark: false,
+  },
 ]
 
 /** 旧模板 id → 新模板 id 兼容映射（历史 dynamic_config 数据不白屏） */

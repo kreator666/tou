@@ -91,7 +91,7 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 |---|---|
 | `pages/profile/index` | tab·名片：名片预览（照片头像 + 动态区三模式渲染 + 装饰叠加）、编辑/分享/动态区编辑入口 |
 | `pages/dynamic-edit/index` | 动态区编辑：canvas 小人/上传视频/模板三方式 + 装饰编辑（ADR-009） |
-| `pages/workshop/index` | tab·透卡工坊：模板库（商务/科技/动漫/美漫分类） |
+| `pages/workshop/index` | tab·透卡工坊：模板库（动态同款/商务/科技/动漫/美漫分类；动态同款=名片动态区背景静态定格，ADR-011） |
 | `pages/orders/index` | tab·订单：订单列表 + 状态标签 |
 | `pages/mine/index` | tab·我的：用户信息、主题切换、功能入口 |
 | `pages/login/index` | 登录/注册：验证码登录 · 密码登录 · 手机号/邮箱注册（ADR-010）；微信一键登录为 TODO |

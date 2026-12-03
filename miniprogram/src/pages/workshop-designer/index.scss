@@ -47,6 +47,58 @@
     color: var(--color-primary);
   }
 
+  /* 背景模板横向列表 */
+  &__bgs {
+    margin-top: 16rpx;
+    white-space: nowrap;
+  }
+
+  /* 背景分组小标题（动态同款 / 生成纹理，ADR-011） */
+  &__bg-group {
+    display: block;
+    margin-top: 20rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+  }
+
+  /* 动态同款选中提示 */
+  &__gen-hint {
+    display: block;
+    margin-top: 16rpx;
+    padding: 12rpx 16rpx;
+    border-radius: var(--radius-sm);
+    font-size: var(--font-xs);
+    color: var(--color-primary);
+    background: rgba(27, 42, 74, 0.06);
+  }
+
+  &__bg-item {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    margin-right: 20rpx;
+    padding: 8rpx;
+    border-radius: var(--radius-md);
+    border: 2rpx solid transparent;
+
+    &--active {
+      border-color: var(--color-primary);
+    }
+  }
+
+  &__bg-preview {
+    width: 160rpx;
+    height: 100rpx; /* 与卡面 85.6:54 近似等比 */
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
+  }
+
+  &__bg-name {
+    margin-top: 8rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+  }
+
   &__layer {
     display: flex;
     align-items: center;

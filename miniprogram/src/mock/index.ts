@@ -92,6 +92,15 @@ function seed(): MockDb {
       { template_id: 6, name: '像素勇者', category: 'anime', theme_tag: 'anime', preview_url: '/assets/templates/anime-2.png', status: 'ENABLED' },
       { template_id: 7, name: '复古波点', category: 'comic', theme_tag: 'comic', preview_url: '/assets/templates/comic-1.png', status: 'ENABLED' },
       { template_id: 8, name: '星际漫画', category: 'comic', theme_tag: 'comic', preview_url: '/assets/templates/comic-2.png', status: 'ENABLED' },
+      // 动态同款（ADR-011）：与名片动态区 4 款生成艺术模板一一对应，theme_tag = 动态模板 id
+      { template_id: 9, name: '流墨·动态同款', category: 'dynamic', theme_tag: 'flow-ink', preview_url: '', status: 'ENABLED' },
+      { template_id: 10, name: '极光·动态同款', category: 'dynamic', theme_tag: 'aurora-wave', preview_url: '', status: 'ENABLED' },
+      { template_id: 11, name: '星网·动态同款', category: 'dynamic', theme_tag: 'star-web', preview_url: '', status: 'ENABLED' },
+      { template_id: 12, name: '霓虹熔岩·动态同款', category: 'dynamic', theme_tag: 'lava-neon', preview_url: '', status: 'ENABLED' },
+      { template_id: 13, name: '流丝·动态同款', category: 'dynamic', theme_tag: 'silk-flow', preview_url: '', status: 'ENABLED' },
+      { template_id: 14, name: '远山·动态同款', category: 'dynamic', theme_tag: 'far-mountain', preview_url: '', status: 'ENABLED' },
+      { template_id: 15, name: '星轨·动态同款', category: 'dynamic', theme_tag: 'star-trail', preview_url: '', status: 'ENABLED' },
+      { template_id: 16, name: '青海波·动态同款', category: 'dynamic', theme_tag: 'sea-wave', preview_url: '', status: 'ENABLED' },
     ],
     themes: [
       { theme_id: 1, code: 'business', name: '商务·海军蓝', availability: 'ENABLED' },

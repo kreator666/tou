@@ -89,7 +89,8 @@ export interface Profile {
 export interface Template {
   template_id: number
   name: string
-  category: 'business' | 'tech' | 'anime' | 'comic'
+  /** dynamic = 动态同款（ADR-011，名片动态区模板的静态定格，theme_tag 存动态模板 id） */
+  category: 'business' | 'tech' | 'anime' | 'comic' | 'dynamic'
   theme_tag: string
   /** 预览图 URL（M1 为占位路径，列表页用本地兜底色渲染） */
   preview_url: string
@@ -116,6 +117,13 @@ export interface DesignLayer {
 export interface DesignSide {
   layers: DesignLayer[]
   bgColor: string
+  /** 生成艺术背景模板 id（utils/bgArt 内置模板），缺省为纯色 */
+  bgArt?: string
+  /** 生成艺术随机种子，保存后同一设计稿纹理可复现 */
+  bgSeed?: number
+  /** 动态同款背景（bgArt='gen:*'）的字符串种子：存 displayName，
+   *  与名片动态区 seed 一致时卡面即动态区背景的静态定格（ADR-011） */
+  bgSeedText?: string
 }
 
 /** 设计稿 artwork JSON（正反面） */

@@ -84,3 +84,12 @@
   - 微信绑定延后：`wechat_openid`/`wechat_unionid` 槽位已在 V1 预留，小程序上线后加绑定/解绑接口，与 `/api/auth/wechat` 一并接 wx-java。
 - 影响：小程序登录页改为三 tab（验证码登录 / 密码登录 / 注册）；mock 层同步实现注册与密码登录。
 - TODO(生产)：注册前短信/邮箱二次验证防冒占，与短信服务商/SMTP 同批接入；「已登录账号设置密码」接口后续按需补。
+
+## ADR-011 透卡工坊「动态同款」：动态模板的静态定格进模板库
+- 背景：工坊静态模板与名片动态区 4 款生成艺术模板（流墨/极光/星网/霓虹熔岩）风格割裂，用户在动态区看中的背景无法印到实体卡上。
+- 决策：
+  - 模板库新增 category='dynamic' 的 4 款「动态同款」模板（V6 迁移，theme_tag 存动态模板 id），与动态模板一一对应；后续新增动态模板时同步补对应静态模板。
+  - 渲染单一事实源：静态帧 = genart 引擎 30×1/30s 预热后绘制一帧（与 TemplateStage staticFrame 同约定），`utils/genartFrame.ts` 收口；`utils/cardBg.ts` 统一分发（bgArt='gen:<id>' 走静态帧，其余走 bgArt 纹理），工坊列表预览/设计器画布/背景选择条三处一致。
+  - 个人化种子：卡面 gen 背景 seed=displayName（存 artwork.bgSeedText），与名片动态区 seed 一致——卡面即"我的名片动态区"的定格；模板级预览用稳定种子。
+  - 分类与交互：分类 tab 增加「动态同款」置前；卡片打「动态同款」角标，名片 dynamic_config 在用的模板再打「名片使用中」；动态区编辑页加反向入口「去透卡工坊印成实体卡」（switchTab）。
+- 影响：Template.category 枚举加 'dynamic'；DesignSide 加 bgSeedText；mock 同步 4 条（id 9-12）；h5 端不涉及（无工坊）。

@@ -57,20 +57,6 @@ export const CONTACT_TYPE_TEXT: Record<string, string> = {
   wechat: '微信',
 }
 
-/**
- * 模板预览兜底色：server template 表的 preview_url 为占位路径（M1 无静态资源），
- * 列表/设计器暂按 theme_tag 渲染纯色占位，待 preview_url 可用后替换为图片。
- */
-export function templateColor(themeTag: string): string {
-  const map: Record<string, string> = {
-    business: '#1B2A4A',
-    'minimal-tech': '#0E7C7B',
-    anime: '#C48B9F',
-    comic: '#B23A48',
-  }
-  return map[themeTag] || '#1B2A4A'
-}
-
 /** ISO 时间 -> 本地可读格式 */
 export function formatTime(iso: string): string {
   if (!iso) return ''

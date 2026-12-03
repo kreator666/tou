@@ -1,6 +1,6 @@
 // 透卡设计器：正反面切换 + canvas 2d 画布 + 图层编辑/拖动 + 安全区/禁印区遮罩 + 保存/预检
 // 坐标系：卡片实际尺寸 mm（85.6 x 54），渲染时按画布像素缩放
-import { View, Text, Button, Canvas, Input } from '@tarojs/components'
+import { View, Text, Button, Canvas, Input, ScrollView } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { useRef, useState } from 'react'
 import { getTemplates, saveDesign, precheckDesign } from '@/api/design'
@@ -9,7 +9,11 @@ import { Artwork, DesignLayer, PrecheckItem, Template } from '@/api/types'
 import ThemeRoot from '@/components/ThemeRoot'
 import { requireAuth } from '@/utils/auth'
 import { getCanvasPoint, initCanvas2d, IS_H5 } from '@/utils/canvas'
-import { templateColor } from '@/utils/format'
+import { BG_TEMPLATES, BgTemplate, drawBgArt, isLightColor } from '@/utils/bgArt'
+import { drawCardBg, GEN_PREFIX, genBgTemplateId, isGenBg } from '@/utils/cardBg'
+import { TEMPLATES as DYN_TEMPLATES } from '@/dynamic/templates'
+import { drawGenartFrame, genartBaseColor } from '@/utils/genartFrame'
+import { getTemplatePreset, TemplatePreset } from '@/utils/templatePresets'
 import { drawPseudoQr } from '@/utils/pseudoQr'
 import './index.scss'
 
@@ -23,19 +27,23 @@ const FONT_COLORS = ['#FFFFFF', '#1F2329', '#1B2A4A', '#C9A96A', '#0E7C7B', '#DC
 
 type SideKey = 'front' | 'back'
 
-/** 默认 artwork：文字图层绑定名片字段，二维码/NFC 标记默认开 */
-function defaultArtwork(name: string, title: string, tplColor: string): Artwork {
+/** 默认 artwork：按模板预设初始化配色与生成艺术背景，文字图层绑定名片字段，二维码/NFC 标记默认开 */
+function defaultArtwork(name: string, title: string, preset: TemplatePreset): Artwork {
   return {
     front: {
-      bgColor: tplColor,
+      bgColor: preset.bgColor,
+      bgArt: preset.bgArt,
+      bgSeed: Math.floor(Math.random() * 1e6),
+      // 动态同款（gen:*）：种子用 displayName，卡面即名片动态区背景的静态定格（ADR-011）
+      ...(isGenBg(preset.bgArt) ? { bgSeedText: name } : {}),
       layers: [
-        { id: 'name', type: 'text', bindField: 'display_name', content: name, x: 8, y: 20, w: 45, h: 9, fontSize: 18, color: '#FFFFFF', visible: true },
-        { id: 'title', type: 'text', bindField: 'title', content: title, x: 8, y: 31, w: 40, h: 6, fontSize: 10, color: '#C9A96A', visible: true },
+        { id: 'name', type: 'text', bindField: 'display_name', content: name, x: 8, y: 20, w: 45, h: 9, fontSize: 18, color: preset.nameColor, visible: true },
+        { id: 'title', type: 'text', bindField: 'title', content: title, x: 8, y: 31, w: 40, h: 6, fontSize: 10, color: preset.titleColor, visible: true },
         { id: 'img', type: 'image', x: 60, y: 8, w: 18, h: 18, visible: false },
       ],
     },
     back: {
-      bgColor: '#FFFFFF',
+      bgColor: preset.backBgColor,
       layers: [
         { id: 'qrcode', type: 'qrcode', x: 33, y: 12, w: 20, h: 20, visible: true },
         { id: 'nfc', type: 'nfc', x: 68, y: 38, w: 12, h: 12, visible: true },
@@ -54,6 +62,8 @@ export default function DesignerPage() {
   const [designId, setDesignId] = useState<number | ''>('')
   const [precheckItems, setPrecheckItems] = useState<PrecheckItem[] | null>(null)
   const [saving, setSaving] = useState(false)
+  /** 名片姓名：动态同款背景的种子（与名片动态区一致，ADR-011） */
+  const [profileName, setProfileName] = useState('')
 
   // canvas 节点与尺寸（px）
   const canvasRef = useRef<any>(null)
@@ -68,10 +78,15 @@ export default function DesignerPage() {
     const [tpls, profile] = await Promise.all([getTemplates(), getMyProfile()])
     const tpl = tpls.find((t) => String(t.template_id) === templateId) || tpls[0]
     setTemplate(tpl)
-    const aw = defaultArtwork(profile?.display_name || '你的名字', profile?.title || '你的职位', templateColor(tpl.theme_tag))
+    const name = profile?.display_name || '你的名字'
+    setProfileName(profile?.display_name || '')
+    const aw = defaultArtwork(name, profile?.title || '你的职位', getTemplatePreset(tpl))
     setArtwork(aw)
     // 等画布挂载后初始化
-    setTimeout(() => initCanvas(aw), 100)
+    setTimeout(() => {
+      initCanvas(aw)
+      initBgPreviews(aw.front.bgColor, name)
+    }, 100)
   })
 
   /** 初始化 canvas 2d 节点（平台抽象层：weapp 用 node 查询，h5 用 DOM 查询） */
@@ -84,6 +99,49 @@ export default function DesignerPage() {
   }
 
   const mm2px = () => canvasSize.current.w / CARD_W
+
+  /** 初始化背景模板预览小画布（纹理随当前面底色联动；动态同款用姓名作种子，与名片动态区一致） */
+  const initBgPreviews = (baseColor: string, seedText?: string) => {
+    BG_TEMPLATES.forEach((t) => {
+      initCanvas2d(`bg-preview-${t.id}`, ({ ctx, width, height }) => {
+        drawBgArt(ctx, width, height, t.id, baseColor, 7)
+      })
+    })
+    DYN_TEMPLATES.forEach((t) => {
+      initCanvas2d(`bg-preview-gen-${t.id}`, ({ ctx, width, height }) => {
+        drawGenartFrame(ctx, width, height, t.id, seedText || profileName || 'TOU')
+      })
+    })
+  }
+
+  /** 选择纹理背景：写入当前面 artwork 并重绘（bgSeed 随机一次后随设计稿保存） */
+  const onPickBg = (t: BgTemplate) => {
+    if (!artwork) return
+    const next: Artwork = JSON.parse(JSON.stringify(artwork))
+    if (t.id === 'none') {
+      delete next[side].bgArt
+      delete next[side].bgSeed
+      delete next[side].bgSeedText
+    } else {
+      next[side].bgArt = t.id
+      next[side].bgSeed = Math.floor(Math.random() * 1e6)
+      delete next[side].bgSeedText
+    }
+    setArtwork(next)
+    redraw(next)
+  }
+
+  /** 选择动态同款背景（ADR-011）：bgArt='gen:<id>'，种子=姓名（与名片动态区一致），底色取模板色板 */
+  const onPickGenBg = (dynId: string) => {
+    if (!artwork) return
+    const next: Artwork = JSON.parse(JSON.stringify(artwork))
+    next[side].bgArt = GEN_PREFIX + dynId
+    next[side].bgSeedText = profileName || 'TOU'
+    next[side].bgColor = genartBaseColor(dynId)
+    delete next[side].bgSeed
+    setArtwork(next)
+    redraw(next)
+  }
 
   /** 重绘画布（外部状态变化后调用） */
   const redraw = (aw?: Artwork, s?: SideKey, sel?: string) => {
@@ -100,9 +158,8 @@ export default function DesignerPage() {
     const scale = mm2px()
     const cur = aw[curSide]
 
-    // 背景
-    ctx.fillStyle = cur.bgColor
-    ctx.fillRect(0, 0, w, h)
+    // 背景：纯色 / 生成纹理 / 动态同款静态帧（utils/cardBg 统一分发，seed 固定保证可复现）
+    drawCardBg(ctx, w, h, cur.bgArt, cur.bgColor, cur.bgSeed, cur.bgSeedText)
 
     // 图层
     for (const layer of cur.layers) {
@@ -230,12 +287,12 @@ export default function DesignerPage() {
     })
   }
 
-  /** 添加文字图层 */
+  /** 添加文字图层（默认色按当前面底色亮度取反，保证可见） */
   const addTextLayer = () => {
     const id = `text_${layerSeq++}`
     const layer: DesignLayer = {
       id, type: 'text', content: '新文字', x: 10, y: 40, w: 30, h: 6,
-      fontSize: 10, color: side === 'front' ? '#FFFFFF' : '#1F2329', visible: true,
+      fontSize: 10, color: isLightColor(artwork?.[side].bgColor || '') ? '#1F2329' : '#FFFFFF', visible: true,
     }
     setArtwork((prev) => {
       if (!prev) return prev
@@ -251,8 +308,8 @@ export default function DesignerPage() {
     setSide(s)
     setSelectedId('')
     redraw(artwork || undefined, s, '')
+    if (artwork) initBgPreviews(artwork[s].bgColor)
   }
-
   // ---- 保存 / 预检 / 下单 ----
   const handleSave = async (): Promise<number | ''> => {
     if (!artwork || !template) return ''
@@ -333,6 +390,49 @@ export default function DesignerPage() {
           <Text className='designer__hint'>
             虚线内为 3mm 安全区；红色遮罩为芯片/天线禁印区；拖动可移动图层
           </Text>
+        </View>
+
+        {/* 背景：动态同款（ADR-011，与名片动态区同源）+ 生成纹理 */}
+        <View className='card'>
+          <Text className='text-title'>背景（{side === 'front' ? '正面' : '背面'}）</Text>
+
+          <Text className='designer__bg-group'>动态同款 · 名片动态区背景的静态定格</Text>
+          <ScrollView scrollX className='designer__bgs'>
+            {DYN_TEMPLATES.map((t) => (
+              <View
+                key={t.id}
+                className={`designer__bg-item ${
+                  genBgTemplateId(artwork?.[side].bgArt) === t.id ? 'designer__bg-item--active' : ''
+                }`}
+                onClick={() => onPickGenBg(t.id)}
+              >
+                <Canvas type='2d' id={`bg-preview-gen-${t.id}`} className='designer__bg-preview' />
+                <Text className='designer__bg-name'>{t.name}</Text>
+              </View>
+            ))}
+          </ScrollView>
+
+          <Text className='designer__bg-group'>生成纹理</Text>
+          <ScrollView scrollX className='designer__bgs'>
+            {BG_TEMPLATES.map((t) => (
+              <View
+                key={t.id}
+                className={`designer__bg-item ${
+                  (artwork?.[side].bgArt || 'none') === t.id ? 'designer__bg-item--active' : ''
+                }`}
+                onClick={() => onPickBg(t)}
+              >
+                <Canvas type='2d' id={`bg-preview-${t.id}`} className='designer__bg-preview' />
+                <Text className='designer__bg-name'>{t.name}</Text>
+              </View>
+            ))}
+          </ScrollView>
+
+          {isGenBg(artwork?.[side].bgArt) && (
+            <Text className='designer__gen-hint'>
+              动态同款背景按你的姓名生成，与名片动态区看到的是同一幅——名片什么样，透卡就什么样
+            </Text>
+          )}
         </View>
 
         {/* 图层列表 */}
