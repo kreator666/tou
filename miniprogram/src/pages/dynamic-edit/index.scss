@@ -105,6 +105,20 @@
     font-size: var(--font-sm);
   }
 
+  /* 反向入口：去透卡工坊做成实体卡（ADR-011） */
+  &__to-workshop {
+    margin-top: 20rpx;
+    padding: 16rpx;
+    border-radius: var(--radius-md);
+    background: rgba(27, 42, 74, 0.06);
+    text-align: center;
+  }
+
+  &__to-workshop-text {
+    font-size: var(--font-xs);
+    color: var(--color-primary);
+  }
+
   /* 装饰编辑 */
   &__decor-edit {
     position: absolute;
@@ -125,6 +139,44 @@
       outline-offset: 4px;
       border-radius: 4px;
     }
+  }
+
+  /* 名字头衔选中框（可拖动提示，与装饰选中态同款虚线） */
+  &__text-box {
+    position: absolute;
+    border: 2px dashed #ff7a00;
+    border-radius: 4px;
+    box-sizing: border-box;
+  }
+
+  /* 名字头衔位置已自定义 → 恢复默认入口 */
+  &__text-reset {
+    margin-top: 20rpx;
+    padding: 16rpx;
+    border-radius: var(--radius-md);
+    background: rgba(27, 42, 74, 0.06);
+    text-align: center;
+  }
+
+  &__text-reset-text {
+    font-size: var(--font-xs);
+    color: var(--color-primary);
+  }
+
+  /* 像素小人显隐开关行 */
+  &__person-bar {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+    margin-top: 20rpx;
+    padding: 16rpx;
+    background: var(--color-bg);
+    border-radius: var(--radius-md);
+  }
+
+  &__person-bar-label {
+    flex: 1;
+    font-size: var(--font-sm);
   }
 
   &__decor-lib {

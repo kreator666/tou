@@ -131,7 +131,9 @@ public class ProfileService {
     /**
      * 动态展示区配置校验（ADR-006 修订）：
      * mode 必填且枚举合法；video 模式必须有 video_url；
-     * decorations ≤10 个，x/y ∈ [0,1]，scale ∈ [0.5,2]。非法抛 400。
+     * decorations ≤10 个，x/y ∈ [0,1]，scale ∈ [0.5,2]；
+     * text_pos / person_pos（名字头衔、像素小人自定义位置）x/y ∈ [0,1]；
+     * show_person 须为布尔。非法抛 400。
      */
     @SuppressWarnings("unchecked")
     private void validateDynamicConfig(Object cfg) {
@@ -168,6 +170,28 @@ public class ProfileService {
                 numberIn(deco.get("y"), 0, 1, "decorations.y");
                 numberIn(deco.getOrDefault("scale", 1), 0.5, 2, "decorations.scale");
             }
+        }
+        Object textPos = map.get("text_pos");
+        if (textPos != null) {
+            if (!(textPos instanceof Map)) {
+                throw new BizException(400, "text_pos 必须为对象");
+            }
+            Map<?, ?> tp = (Map<?, ?>) textPos;
+            numberIn(tp.get("x"), 0, 1, "text_pos.x");
+            numberIn(tp.get("y"), 0, 1, "text_pos.y");
+        }
+        Object personPos = map.get("person_pos");
+        if (personPos != null) {
+            if (!(personPos instanceof Map)) {
+                throw new BizException(400, "person_pos 必须为对象");
+            }
+            Map<?, ?> pp = (Map<?, ?>) personPos;
+            numberIn(pp.get("x"), 0, 1, "person_pos.x");
+            numberIn(pp.get("y"), 0, 1, "person_pos.y");
+        }
+        Object showPerson = map.get("show_person");
+        if (showPerson != null && !(showPerson instanceof Boolean)) {
+            throw new BizException(400, "show_person 须为布尔值");
         }
     }
 

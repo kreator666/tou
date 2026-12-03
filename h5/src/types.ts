@@ -49,12 +49,23 @@ export interface DecorationSpec {
   scale?: number
 }
 
+/** 名字头衔自定义位置(模板模式):x/y∈[0,1],锚点=名字行中心;缺省=模板默认版式 */
+export interface TextPosSpec {
+  x: number
+  y: number
+}
+
 /** 动态展示区配置(与 themeToken 同级;null=未配置,按 canvas 渲染) */
 export interface DynamicConfig {
   mode: DynamicMode
   video_url?: string | null
   poster_url?: string | null
   template_id?: string | null
+  text_pos?: TextPosSpec | null
+  /** 像素小人自定义位置:锚点=小人中心;缺省=模板默认摆位 */
+  person_pos?: TextPosSpec | null
+  /** 是否显示像素小人:false=隐藏,缺省显示 */
+  show_person?: boolean | null
   decorations?: DecorationSpec[] | null
 }
 

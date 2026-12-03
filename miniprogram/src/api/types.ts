@@ -54,6 +54,12 @@ export interface DynamicDecoration {
   scale: number
 }
 
+/** 名字头衔自定义位置（dynamic_config.text_pos）：x/y∈[0,1]，锚点=名字行中心 */
+export interface DynamicTextPos {
+  x: number
+  y: number
+}
+
 /**
  * 名片动态展示区配置（Profile.dynamic_config，PUT profiles 覆盖式更新）。
  * null = 未配置，按 canvas（特征卡通小人）渲染。
@@ -63,6 +69,12 @@ export interface DynamicConfig {
   video_url?: string
   poster_url?: string
   template_id?: string
+  /** 名字头衔自定义位置（模板模式，编辑页拖动）：缺省=模板默认版式 textPos */
+  text_pos?: DynamicTextPos
+  /** 像素小人自定义位置（锚点=小人中心）：缺省=模板默认摆位 personPos */
+  person_pos?: DynamicTextPos
+  /** 是否显示像素小人：false=隐藏，缺省显示 */
+  show_person?: boolean
   decorations?: DynamicDecoration[]
 }
 

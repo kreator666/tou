@@ -310,6 +310,14 @@ a {
   text-align: center;
 }
 
+/* 名字头衔自定义位置(dynamic_config.text_pos,编辑页拖动):
+   锚点=名字行中心,水平居中——translateY 上移名字行半高(24px × 1.3 / 2),
+   与小程序端绘制口径一致 */
+.tpl-text-custom {
+  transform: translate(-50%, -15.6px);
+  text-align: center;
+}
+
 .tpl-name {
   font-size: 24px;
   line-height: 1.3;

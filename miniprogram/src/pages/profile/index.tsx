@@ -117,6 +117,9 @@ export default function ProfilePage() {
                     avatar={profile.avatar}
                     name={profile.display_name}
                     title={profile.title}
+                    customTextPos={cfg?.mode === 'template' ? cfg?.text_pos : undefined}
+                    customPersonPos={cfg?.mode === 'template' ? cfg?.person_pos : undefined}
+                    showPerson={cfg?.mode === 'template' ? cfg?.show_person !== false : true}
                   />
                 )}
                 {/* 装饰叠加层（所有 mode 共用） */}

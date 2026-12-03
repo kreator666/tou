@@ -256,6 +256,9 @@ export default function CardPage({ token, data }: CardPageProps) {
             features={features}
             name={profile.displayName}
             titleLine={[profile.title, profile.company].filter(Boolean).join(' · ')}
+            customTextPos={dyn?.text_pos ?? null}
+            customPersonPos={dyn?.person_pos ?? null}
+            showPerson={dyn?.show_person !== false}
             dataSaver={dataSaver}
           />
         ) : null}

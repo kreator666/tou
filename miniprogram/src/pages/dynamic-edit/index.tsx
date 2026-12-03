@@ -1,6 +1,7 @@
 // 动态展示区编辑页（ADR-010）：动态模板（生成式艺术）/ 上传视频 两种方式
-// 1. 动态模板：4 款模板网格（缩略图渲染静态首帧），背景由算法根据名字生成，独一无二；
-//    装饰编辑（拖动/缩放/删除，≤10 个，存 dynamic_config.decorations 顶层）
+// 1. 动态模板：8 款模板网格（缩略图渲染静态首帧），背景由算法根据名字生成，独一无二；
+//    装饰编辑（拖动/缩放/删除，≤10 个，存 dynamic_config.decorations 顶层）；
+//    名字头衔可拖动挪位（存 dynamic_config.text_pos，锚点=名字行中心，缺省=模板默认版式）
 // 2. 上传视频：chooseVideo → 校验 ≤15s/≤20MB → uploadFile type=video → 预览；可配封面
 // 历史 mode='canvas' 数据按默认模板 flow-ink 渲染，保存时写 mode:'template'。
 import { View, Text, Button, Video } from '@tarojs/components'
@@ -8,11 +9,11 @@ import Taro, { useDidShow } from '@tarojs/taro'
 import { useMemo, useRef, useState } from 'react'
 import { getMyProfile, updateProfile } from '@/api/profile'
 import { uploadImage } from '@/api/media'
-import { DynamicConfig, DynamicDecoration, Profile } from '@/api/types'
+import { DynamicConfig, DynamicDecoration, DynamicTextPos, Profile } from '@/api/types'
 import TemplateStage from '@/components/TemplateStage'
 import DecorationLayer from '@/components/DecorationLayer'
 import ThemeRoot from '@/components/ThemeRoot'
-import { TEMPLATES, getTemplate, templateAccent } from '@/dynamic/templates'
+import { TEMPLATES, getTemplate, templateAccent, DynamicTemplate } from '@/dynamic/templates'
 import { DECORATIONS, decorationDataUri } from '@/dynamic/decorations'
 import { resolveMediaUrl } from '@/config'
 import { requireAuth } from '@/utils/auth'
@@ -42,11 +43,22 @@ export default function DynamicEditPage() {
   const [selected, setSelected] = useState(-1)
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
+  // 名字头衔自定义位置（null=模板默认版式）；textSelected=选中态虚线框
+  const [textPos, setTextPos] = useState<DynamicTextPos | null>(null)
+  const [textSelected, setTextSelected] = useState(false)
+  // 像素小人：显隐 + 自定义位置（null=模板默认摆位）；personSelected=选中态虚线框
+  const [showPerson, setShowPerson] = useState(true)
+  const [personPos, setPersonPos] = useState<DynamicTextPos | null>(null)
+  const [personSelected, setPersonSelected] = useState(false)
+  // 舞台尺寸（文字/小人选框渲染用；触摸命中用 stageRect）
+  const [stageSize, setStageSize] = useState({ w: 0, h: 0 })
 
-  // 预览舞台 rect（装饰拖拽坐标换算；touch/mouse 统一 clientX/Y - rect）
+  // 预览舞台 rect（装饰/文字/小人拖拽坐标换算；touch/mouse 统一 clientX/Y - rect）
   const stageId = useMemo(() => `dyn-stage-${Math.random().toString(36).slice(2, 10)}`, [])
   const stageRect = useRef({ left: 0, top: 0, width: 0, height: 0 })
   const dragRef = useRef<{ idx: number } | null>(null)
+  const textDragRef = useRef<{ offX: number; offY: number } | null>(null)
+  const personDragRef = useRef<{ offX: number; offY: number } | null>(null)
 
   useDidShow(async () => {
     if (!requireAuth()) return
@@ -64,11 +76,17 @@ export default function DynamicEditPage() {
       setVideoUrl(cfg.video_url || '')
       setPosterUrl(cfg.poster_url || '')
       setDecorations(cfg.decorations || [])
+      setTextPos(cfg.text_pos ?? null)
+      setPersonPos(cfg.person_pos ?? null)
+      setShowPerson(cfg.show_person !== false)
       if (cfg.template_id) setTemplateId(getTemplate(cfg.template_id).id)
     } else {
       setMode('template')
       setTemplateId(getTemplate(cfg?.template_id).id)
       setDecorations(cfg?.decorations || [])
+      setTextPos(cfg?.text_pos ?? null)
+      setPersonPos(cfg?.person_pos ?? null)
+      setShowPerson(cfg?.show_person !== false)
       setVideoUrl(cfg?.video_url || '')
       setPosterUrl(cfg?.poster_url || '')
     }
@@ -81,7 +99,10 @@ export default function DynamicEditPage() {
       .boundingClientRect()
       .exec((res) => {
         const r = res?.[0]
-        if (r) stageRect.current = { left: r.left, top: r.top, width: r.width, height: r.height }
+        if (r) {
+          stageRect.current = { left: r.left, top: r.top, width: r.width, height: r.height }
+          setStageSize((s) => (s.w === r.width && s.h === r.height ? s : { w: r.width, h: r.height }))
+        }
       })
   }
 
@@ -188,41 +209,148 @@ export default function DynamicEditPage() {
     }
   }
 
+  /** 名字头衔文字块几何（用当前舞台 rect；口径与 TemplateStage 绘制一致） */
+  const currentTextMetrics = () => {
+    const { width: W, height: H } = stageRect.current
+    if (!W || !H) return null
+    return textBlockMetrics({
+      W,
+      H,
+      name: profile?.display_name || '',
+      title: profile?.title,
+      tpl: getTemplate(templateId),
+      custom: textPos,
+    })
+  }
+
+  /** 像素小人几何（锚点=小人中心，边长=舞台高×0.5；口径与 TemplateStage 绘制一致） */
+  const currentPersonMetrics = () => {
+    const { width: W, height: H } = stageRect.current
+    if (!W || !H) return null
+    return personMetrics(W, H, getTemplate(templateId), personPos)
+  }
+
   const onStageTouchStart = (e: any) => {
     if (mode !== 'template') return
     measureStage()
     const { x, y } = getPoint(e)
     const { width: W, height: H } = stageRect.current
-    // 命中检测：倒序（后添加的优先）
+    // 命中检测 1：装饰（画布最上层，倒序——后添加的优先）
     for (let i = decorations.length - 1; i >= 0; i--) {
       const d = decorations[i]
       const r = ((DECOR_BASE * d.scale) / 2 + 8)
       if (Math.abs(x - d.x * W) <= r && Math.abs(y - d.y * H) <= r) {
         setSelected(i)
+        setTextSelected(false)
+        setPersonSelected(false)
         dragRef.current = { idx: i }
         return
       }
     }
+    // 命中检测 2：名字头衔（可拖动挪位；抓取偏移保证拖起瞬间不跳动）
+    const m = currentTextMetrics()
+    if (m && Math.abs(x - m.bx) <= m.w / 2 + 12 && Math.abs(y - m.by) <= m.h / 2 + 12) {
+      setSelected(-1)
+      setTextSelected(true)
+      setPersonSelected(false)
+      textDragRef.current = { offX: m.ax - x, offY: m.ay - y }
+      return
+    }
+    // 命中检测 3：像素小人（显示时可拖动摆位）
+    if (showPerson) {
+      const pm = currentPersonMetrics()
+      if (pm && Math.abs(x - pm.cx) <= pm.S / 2 + 8 && Math.abs(y - pm.cy) <= pm.S / 2 + 8) {
+        setSelected(-1)
+        setTextSelected(false)
+        setPersonSelected(true)
+        personDragRef.current = { offX: pm.cx - x, offY: pm.cy - y }
+        return
+      }
+    }
     setSelected(-1)
+    setTextSelected(false)
+    setPersonSelected(false)
   }
 
   const onStageTouchMove = (e: any) => {
     const drag = dragRef.current
-    if (!drag) return
+    if (drag) {
+      if (IS_H5 && e.type?.startsWith('mouse') && e.buttons === 0) return
+      const { x, y } = getPoint(e)
+      const { width: W, height: H } = stageRect.current
+      if (!W || !H) return
+      const nx = Math.min(1, Math.max(0, x / W))
+      const ny = Math.min(1, Math.max(0, y / H))
+      setDecorations((list) =>
+        list.map((d, i) => (i === drag.idx ? { ...d, x: Math.round(nx * 1000) / 1000, y: Math.round(ny * 1000) / 1000 } : d))
+      )
+      return
+    }
+    const textDrag = textDragRef.current
+    if (textDrag) {
+      if (IS_H5 && e.type?.startsWith('mouse') && e.buttons === 0) return
+      const { x, y } = getPoint(e)
+      const { width: W, height: H } = stageRect.current
+      if (!W || !H) return
+      const m = currentTextMetrics()
+      if (!m) return
+      // 收边：文字块留在画布内（名字过长画不下时退化为仅限制中点范围）
+      const minX = Math.min(0.5, (m.w / 2 + 6) / W)
+      const maxX = Math.max(0.5, 1 - (m.w / 2 + 6) / W)
+      const minY = Math.min(0.5, (m.nameFont / 2 + 4) / H)
+      const belowName = profile?.title ? m.nameFont * 1.05 + m.titleFont / 2 + 4 : m.nameFont / 2 + 4
+      const maxY = Math.max(0.5, 1 - belowName / H)
+      const nx = Math.min(maxX, Math.max(minX, (x + textDrag.offX) / W))
+      const ny = Math.min(maxY, Math.max(minY, (y + textDrag.offY) / H))
+      setTextPos({ x: Math.round(nx * 1000) / 1000, y: Math.round(ny * 1000) / 1000 })
+      return
+    }
+    const personDrag = personDragRef.current
+    if (!personDrag) return
     if (IS_H5 && e.type?.startsWith('mouse') && e.buttons === 0) return
     const { x, y } = getPoint(e)
     const { width: W, height: H } = stageRect.current
     if (!W || !H) return
-    const nx = Math.min(1, Math.max(0, x / W))
-    const ny = Math.min(1, Math.max(0, y / H))
-    setDecorations((list) =>
-      list.map((d, i) => (i === drag.idx ? { ...d, x: Math.round(nx * 1000) / 1000, y: Math.round(ny * 1000) / 1000 } : d))
-    )
+    // 收边：小人整体留在画布内（边长 = 舞台高×0.5）
+    const half = (H * 0.5) / 2 + 4
+    const minX = Math.min(0.5, half / W)
+    const maxX = Math.max(0.5, 1 - half / W)
+    const minY = Math.min(0.5, half / H)
+    const maxY = Math.max(0.5, 1 - half / H)
+    const nx = Math.min(maxX, Math.max(minX, (x + personDrag.offX) / W))
+    const ny = Math.min(maxY, Math.max(minY, (y + personDrag.offY) / H))
+    setPersonPos({ x: Math.round(nx * 1000) / 1000, y: Math.round(ny * 1000) / 1000 })
   }
 
   const onStageTouchEnd = () => {
     dragRef.current = null
+    textDragRef.current = null
+    personDragRef.current = null
   }
+
+  /** 反向入口（ADR-011）：去透卡工坊（tab 页，用 switchTab）把动态同款背景做成实体卡 */
+  const goWorkshop = () => {
+    Taro.switchTab({ url: '/pages/workshop/index' })
+  }
+
+  // 名字头衔选框（选中态虚线框；拖动中实时跟随，口径与 TemplateStage 绘制一致）
+  const textBox = useMemo(() => {
+    if (!stageSize.w || !stageSize.h) return null
+    return textBlockMetrics({
+      W: stageSize.w,
+      H: stageSize.h,
+      name: profile?.display_name || '',
+      title: profile?.title,
+      tpl: getTemplate(templateId),
+      custom: textPos,
+    })
+  }, [stageSize, profile, templateId, textPos])
+
+  // 像素小人选框（同上）
+  const personBox = useMemo(() => {
+    if (!stageSize.w || !stageSize.h) return null
+    return personMetrics(stageSize.w, stageSize.h, getTemplate(templateId), personPos)
+  }, [stageSize, templateId, personPos])
 
   // ---- 保存 ----
   const handleSave = async () => {
@@ -239,6 +367,10 @@ export default function DynamicEditPage() {
       // 动态模板：统一写 mode:'template'（canvas 历史数据保存后升级）
       config.template_id = templateId
     }
+    // 名字头衔/像素小人自定义与装饰同策略：两种模式都保留（视频模式不渲染但切回不丢）
+    if (textPos) config.text_pos = textPos
+    if (personPos) config.person_pos = personPos
+    if (!showPerson) config.show_person = false
     setSaving(true)
     try {
       await updateProfile(profile.profile_id, { dynamic_config: config })
@@ -288,6 +420,9 @@ export default function DynamicEditPage() {
               avatar={profile?.avatar}
               name={profile?.display_name || ''}
               title={profile?.title}
+              customTextPos={textPos}
+              customPersonPos={personPos}
+              showPerson={showPerson}
             />
           )}
           {/* 装饰层：template 模式可交互（拖拽/点选），其余模式仅展示 */}
@@ -307,6 +442,30 @@ export default function DynamicEditPage() {
                   }}
                 />
               ))}
+              {/* 名字头衔选中框（提示可拖动；触摸命中靠舞台坐标检测，与装饰一致） */}
+              {textSelected && textBox && (
+                <View
+                  className='dynamic-edit__text-box'
+                  style={{
+                    left: `${Math.max(0, textBox.bx - textBox.w / 2 - 8)}px`,
+                    top: `${Math.max(0, textBox.by - textBox.h / 2 - 8)}px`,
+                    width: `${textBox.w + 16}px`,
+                    height: `${textBox.h + 16}px`,
+                  }}
+                />
+              )}
+              {/* 像素小人选中框 */}
+              {personSelected && showPerson && personBox && (
+                <View
+                  className='dynamic-edit__text-box'
+                  style={{
+                    left: `${Math.max(0, personBox.cx - personBox.S / 2 - 8)}px`,
+                    top: `${Math.max(0, personBox.cy - personBox.S / 2 - 8)}px`,
+                    width: `${personBox.S + 16}px`,
+                    height: `${personBox.S + 16}px`,
+                  }}
+                />
+              )}
             </View>
           ) : (
             <DecorationLayer decorations={decorations} color={accent} baseSize={DECOR_BASE} />
@@ -353,7 +512,7 @@ export default function DynamicEditPage() {
             <View className='card'>
               <Text className='text-title'>动态模板</Text>
               <Text className='text-secondary dynamic-edit__desc'>
-                背景由算法根据你的名字生成，独一无二；叠加你的特征卡通小人与名字头衔。
+                背景由算法根据你的名字生成，独一无二；叠加你的特征卡通小人与名字头衔，画布上可直接拖动小人与名字头衔换位。
               </Text>
               <View className='dynamic-edit__tpl-grid'>
                 {TEMPLATES.map((t) => (
@@ -369,6 +528,51 @@ export default function DynamicEditPage() {
                     <Text className='dynamic-edit__tpl-name'>{t.name}</Text>
                   </View>
                 ))}
+              </View>
+              {/* 像素小人显隐开关（隐藏时画布不渲染、不可拖动） */}
+              <View className='dynamic-edit__person-bar'>
+                <Text className='dynamic-edit__person-bar-label'>
+                  像素小人{showPerson ? '（画布上可拖动摆位）' : '（已隐藏）'}
+                </Text>
+                <Button
+                  className='btn btn--ghost dynamic-edit__bar-btn'
+                  onClick={() => {
+                    setShowPerson(!showPerson)
+                    setPersonSelected(false)
+                  }}
+                >
+                  {showPerson ? '隐藏' : '显示'}
+                </Button>
+              </View>
+              {/* 名字头衔位置已自定义 → 一键恢复当前模板默认版式 */}
+              {textPos && (
+                <View
+                  className='dynamic-edit__text-reset'
+                  onClick={() => {
+                    setTextPos(null)
+                    setTextSelected(false)
+                  }}
+                >
+                  <Text className='dynamic-edit__text-reset-text'>名字头衔位置已自定义 · 恢复模板默认 →</Text>
+                </View>
+              )}
+              {/* 像素小人位置已自定义 → 一键恢复当前模板默认摆位 */}
+              {personPos && (
+                <View
+                  className='dynamic-edit__text-reset'
+                  onClick={() => {
+                    setPersonPos(null)
+                    setPersonSelected(false)
+                  }}
+                >
+                  <Text className='dynamic-edit__text-reset-text'>像素小人位置已自定义 · 恢复默认摆位 →</Text>
+                </View>
+              )}
+              {/* 反向入口（ADR-011）：动态同款静态模板已进透卡工坊，喜欢这款背景可做成实体卡 */}
+              <View className='dynamic-edit__to-workshop' onClick={goWorkshop}>
+                <Text className='dynamic-edit__to-workshop-text'>
+                  喜欢这款背景？去透卡工坊把它印成实体透卡 →
+                </Text>
               </View>
             </View>
 
@@ -421,6 +625,82 @@ export default function DynamicEditPage() {
       </View>
     </ThemeRoot>
   )
+}
+
+/** 近似文字宽度（命中检测用）：CJK≈1em、其他≈0.55em */
+function approxTextWidth(s: string, font: number): number {
+  let w = 0
+  for (const ch of s || '') w += ch.charCodeAt(0) > 0x2e7f ? font : font * 0.55
+  return w
+}
+
+/**
+ * 名字头衔文字块几何（编辑页命中检测/拖拽/选框用，口径与 TemplateStage.drawFrame 一致）：
+ * - (ax, ay) = 名字行中心锚点（渲染锚点，拖拽跟随手指的基准）；
+ * - (bx, by) + w/h = 整块（名字+头衔）外接框中心与尺寸（命中检测/虚线选框）。
+ * 默认版式按对齐方式换算成中心锚点，保证从默认位置拖起的瞬间不跳动。
+ */
+function textBlockMetrics(opts: {
+  W: number
+  H: number
+  name: string
+  title?: string
+  tpl: DynamicTemplate
+  custom?: DynamicTextPos | null
+}): { ax: number; ay: number; bx: number; by: number; w: number; h: number; nameFont: number; titleFont: number } {
+  const { W, H, name, title, tpl, custom } = opts
+  // 字号公式与 TemplateStage.drawFrame 保持一致
+  const nameFont = Math.min(26, Math.max(12, Math.round(H * 0.115)))
+  const titleFont = Math.min(13, Math.max(9, Math.round(H * 0.06)))
+  const nameW = approxTextWidth(name, nameFont)
+  const titleW = title ? approxTextWidth(title, titleFont) : 0
+  const w = Math.max(nameW, titleW)
+  let ax: number
+  let ay: number
+  let bx: number
+  if (custom) {
+    ax = custom.x * W
+    ay = custom.y * H
+    bx = ax
+  } else if (tpl.textPos === 'right') {
+    ax = W * 0.94 - nameW / 2
+    ay = H * 0.47
+    bx = W * 0.94 - w / 2
+  } else if (tpl.textPos === 'bottom') {
+    ax = W * 0.5
+    ay = H * 0.82
+    bx = W * 0.5
+  } else {
+    ax = W * 0.06 + nameW / 2
+    ay = H * 0.47
+    bx = W * 0.06 + w / 2
+  }
+  const top = ay - nameFont / 2
+  const bottom = title ? ay + nameFont * 1.05 + titleFont / 2 : ay + nameFont / 2
+  return { ax, ay, bx, by: (top + bottom) / 2, w, h: bottom - top, nameFont, titleFont }
+}
+
+/**
+ * 像素小人几何（编辑页命中检测/拖拽/选框用，口径与 TemplateStage.drawFrame 一致）：
+ * 锚点 (cx, cy) = 小人中心，边长 S = 舞台高 × 0.5；
+ * 缺省摆位按模板 personPos（left/right=1/4 处，center=居中且上移避开底部文字）。
+ */
+function personMetrics(
+  W: number,
+  H: number,
+  tpl: DynamicTemplate,
+  custom?: DynamicTextPos | null,
+): { cx: number; cy: number; S: number } {
+  const S = H * 0.5
+  const cx = custom
+    ? custom.x * W
+    : tpl.personPos === 'left'
+      ? W * 0.25
+      : tpl.personPos === 'right'
+        ? W * 0.75
+        : W * 0.5
+  const cy = custom ? custom.y * H : tpl.personPos === 'center' ? H * 0.48 : H * 0.58
+  return { cx, cy, S }
 }
 
 /** H5 端读取视频 metadata（duration）与 blob 大小 */

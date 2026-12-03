@@ -12,5 +12,12 @@
     display: block;
     width: 100%;
     height: 100%;
+
+    /* 前景层（小人+名字头衔，每帧全清重画）：叠在背景层之上 */
+    &--fg {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
   }
 }

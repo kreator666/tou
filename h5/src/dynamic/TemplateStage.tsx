@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DynamicTemplate } from './templates'
+import type { TextPosSpec } from '../types'
 import { createArt } from './genart/engine'
 import PixelPersonAnim from '../anim/PixelPersonAnim'
 import type { PersonFeatures } from '../anim/pixelPerson'
@@ -10,7 +11,8 @@ import type { PersonFeatures } from '../anim/pixelPerson'
 //    小人=特征卡通像素小人(无头像随机),尺寸=动态区高×0.5,
 //    personPos:left=左 1/4、center=水平居中、right=右 1/4(均垂直居中偏下);
 //    名字头衔按 textPos(left/right=对应侧垂直居中,bottom=底部居中),
-//    dark 模板名字加轻微 text-shadow。
+//    customTextPos(编辑页拖动存 dynamic_config.text_pos)存在时覆盖默认版式,
+//    锚点=名字行中心、水平居中;dark 模板名字加轻微 text-shadow。
 // 性能策略:30fps 限帧、DPR≤2、IntersectionObserver 滚出视口暂停、dt 限幅;
 // 省流模式预跑 40 步积累画面后静态一帧,不开 RAF。
 
@@ -20,10 +22,16 @@ interface TemplateStageProps {
   features?: PersonFeatures | null // 头像提取特征;无头像/提取失败传 null 走随机
   name: string
   titleLine?: string
+  /** 名字头衔自定义位置(dynamic_config.text_pos):锚点=名字行中心;null/缺省=模板默认版式 */
+  customTextPos?: TextPosSpec | null
+  /** 像素小人自定义位置(dynamic_config.person_pos):锚点=小人中心;null/缺省=模板默认摆位 */
+  customPersonPos?: TextPosSpec | null
+  /** 是否显示像素小人(dynamic_config.show_person):false=隐藏,缺省显示 */
+  showPerson?: boolean
   dataSaver: boolean
 }
 
-export default function TemplateStage({ template, seed, features, name, titleLine, dataSaver }: TemplateStageProps) {
+export default function TemplateStage({ template, seed, features, name, titleLine, customTextPos, customPersonPos, showPerson, dataSaver }: TemplateStageProps) {
   const boxRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -107,38 +115,58 @@ export default function TemplateStage({ template, seed, features, name, titleLin
   }, [template, seed, size.w, size.h, dataSaver])
 
   const personSize = Math.round(size.h * 0.5)
-  const personX = template.personPos === 'left' ? '25%' : template.personPos === 'right' ? '75%' : '50%'
+  // 小人摆位:.tpl-person 以 translate(-50%,-50%) 锚定中心;
+  // 默认垂直位与小程序端一致(center=48% 避开底部文字,其余=58%),自定义位直接给 left/top 百分比
+  const personStyle = customPersonPos
+    ? { left: `${customPersonPos.x * 100}%`, top: `${customPersonPos.y * 100}%` }
+    : {
+        left: template.personPos === 'left' ? '25%' : template.personPos === 'right' ? '75%' : '50%',
+        top: template.personPos === 'center' ? '48%' : '58%',
+      }
+
+  const textBlock = (
+    <>
+      <div
+        className="tpl-name"
+        style={{
+          color: template.nameColor,
+          textShadow: template.dark ? '0 1px 8px rgba(0,0,0,0.45)' : undefined,
+        }}
+      >
+        {name}
+      </div>
+      {titleLine && (
+        <div
+          className="tpl-title"
+          style={{
+            color: template.titleColor,
+            textShadow: template.dark ? '0 1px 6px rgba(0,0,0,0.35)' : undefined,
+          }}
+        >
+          {titleLine}
+        </div>
+      )}
+    </>
+  )
 
   return (
     <div ref={boxRef} className="tpl-stage">
       <canvas ref={canvasRef} className="tpl-art" />
-      {size.h > 0 && (
-        <div className="tpl-person" style={{ left: personX }}>
+      {showPerson !== false && size.h > 0 && (
+        <div className="tpl-person" style={personStyle}>
           <PixelPersonAnim seed={seed} features={features} size={personSize} animate={!dataSaver} />
         </div>
       )}
-      <div className={`tpl-text tpl-text-${template.textPos}`}>
+      {customTextPos ? (
         <div
-          className="tpl-name"
-          style={{
-            color: template.nameColor,
-            textShadow: template.dark ? '0 1px 8px rgba(0,0,0,0.45)' : undefined,
-          }}
+          className="tpl-text tpl-text-custom"
+          style={{ left: `${customTextPos.x * 100}%`, top: `${customTextPos.y * 100}%` }}
         >
-          {name}
+          {textBlock}
         </div>
-        {titleLine && (
-          <div
-            className="tpl-title"
-            style={{
-              color: template.titleColor,
-              textShadow: template.dark ? '0 1px 6px rgba(0,0,0,0.35)' : undefined,
-            }}
-          >
-            {titleLine}
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className={`tpl-text tpl-text-${template.textPos}`}>{textBlock}</div>
+      )}
     </div>
   )
 }

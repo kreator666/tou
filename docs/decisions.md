@@ -74,6 +74,34 @@
 - 编辑页改为两个 tab：动态模板 / 上传视频；旧模板 id 前端映射兼容（biz-navy→flow-ink 等）。
 - genart 引擎（noise.ts/engine.ts）与 templates.ts 双端（miniprogram/h5）逐行一致。
 
+## ADR-009 修订（2026-12-02）名字头衔位置可拖动
+- 编辑页（动态模板 tab）里名字+头衔文字块可直接拖动挪位，与装饰同一交互（触摸命中 + 跟手移动 + 选中虚线框）。
+- 存 `dynamic_config.text_pos`（顶层，x/y∈[0,1]，锚点=名字行中心、水平居中对齐），null/缺省=模板默认版式 textPos；与 decorations 同策略在 video 模式也保留。
+- 拖动收边：文字块整体留在画布内（名字过长画布放不下时退化为仅限制中点范围）。
+- 渲染双端同步：小程序端 TemplateStage 画布绘制覆盖默认锚点；h5 端 `.tpl-text-custom`（translate 上移名字行半高，口径与小程序一致）；工坊静态帧/genartFrame 只画背景，不受影响。
+- 服务端 PUT profiles 校验补 text_pos.x/y ∈ [0,1]；GET /api/p/{token} JSONB 原样下发无需改动。
+- 编辑页提供「恢复模板默认」入口；换模板不重置已自定义位置（用户版式选择跨模板保留）。
+
+## ADR-009 修订（2026-12-03）TemplateStage 双层画布 + 缩略图重绘修复
+- 小程序端 TemplateStage 拆双层画布：背景层只跑 genart，前景层每帧 clearRect 后画小人+名字头衔。
+  起因：flow-ink 流墨是拖尾类算法（每帧只叠 5.5% 透明度底色、不全清），文字/小人画在同一画布上
+  会随叠底慢慢消隐——拖动名字时拖出严重残影，小人呼吸也有轻微光晕。拆层后前景永远清晰，
+  背景拖尾纯净；其余 7 款算法本就全量重绘，视觉不变（小人/文字从"嵌入背景"变为"浮于背景"，更锐利）。
+- 修复编辑页模板缩略图白框：画布重建（name 异步就绪触发）时 setReady(false→true) 被 React
+  批处理抵消成无变化，staticFrame 重绘 effect 不重跑，新画布永远空白。引入 initVer 计数器，
+  onCanvasReady 递增，作为"画布已重建"的确定性信号驱动重绘/重启循环（不再依赖 ready 翻转）。
+- h5 端不受影响：落地页文字/小人本就是 DOM 层，画布只有背景；无缩略图场景。
+
+## ADR-009 修订（2026-12-03）像素小人可隐藏、可拖动摆位
+- 与名字头衔同套交互与契约：`dynamic_config.show_person`（false=隐藏，缺省显示）+
+  `person_pos`（x/y∈[0,1]，锚点=小人中心），缺省=模板默认摆位 personPos。
+- 编辑页：模板卡内「像素小人」显隐开关；画布上小人可点选（虚线框）拖动，收边=整体留在画布内；
+  「恢复默认摆位」入口与名字头衔各自独立。
+- 渲染：小程序端 TemplateStage 前景层按 showPerson/customPersonPos 绘制；
+  h5 端 `.tpl-person` 以 translate(-50%,-50%) 锚定中心，自定义位直接覆盖 left/top——
+  顺带把 h5 默认垂直摆位从固定 55% 对齐为小程序口径（center=48%、其余=58%）。
+- 服务端校验补 person_pos.x/y ∈ [0,1]、show_person 布尔；两字段与 text_pos 同策略在 video 模式也保留。
+
 ## ADR-010 C 端认证三通道：验证码自动注册 + 手机号/邮箱密码账号 + 微信绑定预留
 - 背景：微信一键登录需已认证小程序资质（M1 无），但 C 端上线前需要完整账号体系，且后期要能绑定微信。
 - 决策：

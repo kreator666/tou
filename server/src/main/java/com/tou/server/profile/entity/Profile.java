@@ -32,7 +32,7 @@ public class Profile {
     private String visibility;
     /** 名片公开 token（ADR-008：名片即时可用，128bit base62，创建时生成） */
     private String publicToken;
-    /** 动态展示区配置 JSON：{mode:canvas|video|template, video_url, poster_url, template_id, decorations[]} */
+    /** 动态展示区配置 JSON：{mode:canvas|video|template, video_url, poster_url, template_id, text_pos{x,y}, person_pos{x,y}, show_person, decorations[]} */
     @TableField(typeHandler = JsonbTypeHandler.class)
     private String dynamicConfig;
     /** 主名片标记（激活绑定用） */
