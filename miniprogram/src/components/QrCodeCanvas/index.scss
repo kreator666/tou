@@ -1,0 +1,13 @@
+.qr-code-canvas {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+
+  &__canvas {
+    width: 440rpx;
+    height: 500rpx;
+    max-width: 100%;
+    background: #ffffff;
+    border-radius: 16rpx;
+  }
+}

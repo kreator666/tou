@@ -1,5 +1,6 @@
 // 名片公开数据结构,与后端 GET /api/p/{token} 响应信封的 data 字段一一对应
 // 响应信封:{ code: 0, message: "ok", data: CardData }
+// V7 起公开接口下发驼峰版式字段;旧字段(dynamicConfig/themeToken 等)保留兼容
 
 export type ContactType = 'wechat' | 'phone' | 'email' | 'address' | 'link' | (string & {})
 
@@ -14,11 +15,64 @@ export interface Contact {
 
 export interface Profile {
   displayName: string
+  /** V7 公共信息资产别名(与 displayName/title/company 同值下发) */
+  name?: string
+  role?: string
+  org?: string
   title?: string
   company?: string
   bio?: string
   avatar?: string
   contacts: Contact[]
+}
+
+export type CardOrientation = 'portrait' | 'landscape'
+export type CardLayoutMode = 'free' | 'grid'
+export type CardLayoutPreset =
+  | 'oversized'
+  | 'asymmetric'
+  | 'modular'
+  | 'minimal'
+  | 'editorial'
+  | 'centered'
+
+export interface SurfaceConfig {
+  style: 'motion' | 'frosted'
+  /** 表面磨砂/反光强度 0-100 */
+  strength: number
+  color?: string
+}
+
+/** 卡面字段块:x/y/w/h 为百分比坐标(0-100);grid 模式下可用 cells(4×5 行优先)与 grid_w/grid_h 占格 */
+export interface LayoutItem {
+  id: string
+  field: string | null
+  text?: string
+  x: number
+  y: number
+  w?: number
+  h?: number
+  /** 字号 px(10-40,以 340px 宽卡面为基准等比缩放) */
+  size: number
+  hidden?: boolean
+  cells?: number[]
+  grid_w?: number
+  grid_h?: number
+}
+
+export interface AvatarConfig {
+  visible: boolean
+  position: 'tl' | 'tr' | 'bl' | 'br' | 'custom'
+  x?: number
+  y?: number
+}
+
+export interface BackArt {
+  type: 'portfolio' | 'logo' | 'photo'
+  /** 后端 JSONB 存 media_url;兼容驼峰 mediaUrl */
+  media_url?: string
+  mediaUrl?: string
+  title: string
 }
 
 /** ACTIVE=正常;LOST=已挂失;INACTIVE=未激活/已停用 */
@@ -75,4 +129,35 @@ export interface CardData {
   animConfig: AnimConfig | null
   dynamicConfig?: DynamicConfig | null
   cardStatus: CardStatus
+  /** 卡面方向:portrait=4:5 竖版;landscape=85:54 横版 */
+  orientation?: CardOrientation
+  layoutMode?: CardLayoutMode
+  layoutPreset?: CardLayoutPreset
+  /** V7 动态主题标识(flow / spectrum / plasma / mountain / sunset / sinkingTide / tide / blueArc / coralGlow / redCurrent) */
+  themeKey?: string
+  surfaceConfig?: SurfaceConfig | null
+  layoutItems?: LayoutItem[] | null
+  avatarConfig?: AvatarConfig | null
+  showPrefixes?: boolean
+  backArt?: BackArt | null
+  /** 名片主人唯一公开主页 token */
+  ownerUserToken?: string | null
+  /** 公开共享字段白名单(后端已按此过滤 profile) */
+  shareFields?: string[] | null
+}
+
+/** 拉起微信小程序收卡页参数(POST /api/p/{token}/scheme 响应 data) */
+export interface WeappSchemeData {
+  /** true=本地开发未配置真实小程序 AppID,仅返回 path/query 供联调 */
+  mock: boolean
+  /** 微信 URL Scheme(weixin://dl/business/?t=...),mock 时为空串 */
+  scheme: string
+  /** 小程序收卡页路径,如 /pages/receive/index */
+  path: string
+  /** 小程序页面 query 参数,如 token=... */
+  query: string
+  /** 小程序版本:develop / trial / release */
+  env_version: string
+  /** true=个人主体或未认证小程序无 URL Scheme 生成权限，需走扫码/开发者工具兜底 */
+  no_scheme_permission?: boolean
 }

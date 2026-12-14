@@ -48,6 +48,20 @@
     font-size: var(--font-lg);
   }
 
+  &__qty-input {
+    width: 132rpx;
+    height: 56rpx;
+    line-height: 54rpx;
+    margin: 0 16rpx;
+    padding: 0 12rpx;
+    text-align: center;
+    border-radius: 12rpx;
+    background: var(--color-bg);
+    border: 1rpx solid var(--color-border);
+    font-size: var(--font-md);
+    box-sizing: border-box;
+  }
+
   &__days {
     display: block;
     margin-top: 16rpx;

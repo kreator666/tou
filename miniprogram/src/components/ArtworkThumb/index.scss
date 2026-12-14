@@ -1,0 +1,48 @@
+.artwork-thumb {
+  position: relative;
+  width: 120rpx;
+  height: 76rpx;
+  border-radius: 10rpx;
+  border: 2rpx solid transparent;
+  overflow: hidden;
+  box-sizing: border-box;
+  flex-shrink: 0;
+
+  &--portrait {
+    width: 78rpx;
+    height: 118rpx;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4rpx;
+    height: 100%;
+    padding: 10rpx;
+    box-sizing: border-box;
+  }
+
+  &__line {
+    display: block;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.82;
+
+    &--name {
+      font-weight: 700;
+      opacity: 1;
+    }
+  }
+
+  &__nfc {
+    position: absolute;
+    top: 8rpx;
+    right: 8rpx;
+    width: 22rpx;
+    height: 14rpx;
+    border-radius: 4rpx;
+  }
+}

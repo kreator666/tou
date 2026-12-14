@@ -1,8 +1,8 @@
 {
-  "description": "透 TOU 微信小程序（用户端）",
+  "description": "碰头微信小程序（用户端）",
   "miniprogramRoot": "dist/",
   "compileType": "miniprogram",
-  "appid": "touristappid",
+  "appid": "wx2b8fe2d536ea4434",
   "projectname": "tou-miniprogram",
   "setting": {
     "es6": false,
@@ -10,7 +10,31 @@
     "minified": false,
     "urlCheck": false,
     "enhance": false,
-    "compileHotReLoad": false
+    "compileHotReLoad": false,
+    "compileWorklet": false,
+    "uglifyFileName": false,
+    "uploadWithSourceMap": true,
+    "packNpmManually": false,
+    "packNpmRelationList": [],
+    "minifyWXSS": true,
+    "minifyWXML": true,
+    "localPlugins": false,
+    "disableUseStrict": false,
+    "useCompilerPlugins": false,
+    "condition": false,
+    "swc": false,
+    "disableSWC": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
   },
-  "libVersion": "latest"
+  "libVersion": "3.18.2",
+  "simulatorPluginLibVersion": {},
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "editorSetting": {}
 }

@@ -1,5 +1,6 @@
 package com.tou.server.card.controller;
 
+import com.tou.server.card.service.MiniappSchemeService;
 import com.tou.server.card.service.PublicCardService;
 import com.tou.server.common.R;
 import jakarta.servlet.http.HttpServletRequest;
@@ -13,16 +14,18 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 访客落地页公开接口（匿名）：名片公开数据 + 触碰埋点
+ * 访客落地页公开接口（匿名）：名片公开数据 + 触碰埋点 + 小程序收卡页 URL Scheme
  */
 @RestController
 @RequestMapping("/api/p")
 public class PublicCardController {
 
     private final PublicCardService publicCardService;
+    private final MiniappSchemeService miniappSchemeService;
 
-    public PublicCardController(PublicCardService publicCardService) {
+    public PublicCardController(PublicCardService publicCardService, MiniappSchemeService miniappSchemeService) {
         this.publicCardService = publicCardService;
+        this.miniappSchemeService = miniappSchemeService;
     }
 
     /**
@@ -43,6 +46,12 @@ public class PublicCardController {
         String ua = request.getHeader("User-Agent");
         publicCardService.recordEvent(token, action, ua, clientIp(request));
         return R.ok();
+    }
+
+    /** 生成小程序收卡页 URL Scheme（匿名）：{mock, scheme, path, query, env_version} */
+    @PostMapping("/{token}/scheme")
+    public R<Map<String, Object>> scheme(@PathVariable String token, HttpServletRequest request) {
+        return R.ok(miniappSchemeService.generateScheme(token, clientIp(request)));
     }
 
     private String clientIp(HttpServletRequest request) {

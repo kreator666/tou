@@ -1,0 +1,194 @@
+.v7-card-face {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 24rpx;
+  background: #0b1724;
+  box-shadow: 0 12rpx 32rpx rgba(15, 35, 52, 0.16), inset 0 1rpx 0 rgba(255, 255, 255, 0.28);
+  box-sizing: border-box;
+  user-select: none;
+
+  &--portrait {
+    aspect-ratio: 4 / 5;
+  }
+
+  &--landscape {
+    aspect-ratio: 85 / 54;
+  }
+
+  &__stage {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  &__grid {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  &__cell {
+    position: absolute;
+    height: 14%;
+    border: 1rpx dashed rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.04);
+    box-sizing: border-box;
+    pointer-events: auto;
+
+    &:nth-child(4n + 1) {
+      left: 5%;
+    }
+    &:nth-child(4n + 2) {
+      left: 30%;
+    }
+    &:nth-child(4n + 3) {
+      left: 55%;
+    }
+    &:nth-child(4n + 4) {
+      left: 80%;
+    }
+
+    @for $row from 0 through 4 {
+      &:nth-child(n + #{$row * 4 + 1}):nth-child(-n + #{$row * 4 + 4}) {
+        top: 10% + $row * 17%;
+      }
+    }
+
+    &--occupied {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.42);
+    }
+
+    &--selected {
+      background: rgba(38, 123, 255, 0.26);
+      border: 2rpx solid #8cc2ff;
+    }
+  }
+
+  &__avatar {
+    z-index: 3;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 2rpx solid rgba(255, 255, 255, 0.82);
+    box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.2);
+    background: rgba(255, 255, 255, 0.22);
+    box-sizing: border-box;
+
+    &--selected {
+      outline: 3rpx dashed #267bff;
+      outline-offset: 4rpx;
+    }
+  }
+
+  &__avatar-img,
+  &__avatar-fallback {
+    width: 100%;
+    height: 100%;
+  }
+
+  &__avatar-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.75), rgba(168, 213, 238, 0.45));
+    color: #24495d;
+    font-size: 24px;
+    font-weight: 700;
+  }
+
+  &__block {
+    position: absolute;
+    z-index: 3;
+    color: #ffffff;
+    line-height: 1.35;
+    font-weight: 400;
+    letter-spacing: 0.2px;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+    word-break: break-all;
+    white-space: pre-wrap;
+    box-sizing: border-box;
+    padding: 2rpx 4rpx;
+    border-radius: 8rpx;
+    border: 1rpx solid transparent;
+
+    &--name {
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    &--bio {
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    &--selected {
+      border: 2rpx dashed #8cc2ff;
+      background: rgba(38, 123, 255, 0.14);
+      box-shadow: 0 0 0 4rpx rgba(38, 123, 255, 0.12);
+    }
+
+    &--overflow {
+      border: 2rpx solid #ff4d4f;
+      background: rgba(255, 77, 79, 0.18);
+    }
+  }
+
+  &__block-tag {
+    position: absolute;
+    right: 0;
+    bottom: -30rpx;
+    font-size: 18rpx;
+    line-height: 28rpx;
+    padding: 0 10rpx;
+    border-radius: 14rpx;
+    background: #267bff;
+    color: #fff;
+    white-space: nowrap;
+  }
+
+  &__status {
+    position: absolute;
+    right: 20rpx;
+    bottom: 16rpx;
+    z-index: 4;
+    font-size: 18rpx;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  &__block-text {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    color: inherit;
+    white-space: inherit;
+    word-break: inherit;
+  }
+
+  /* cover-view 不支持 background-image / shadow，小程序端使用实色与基础排版 */
+  &--weapp {
+    .v7-card-face__avatar-fallback {
+      background: rgba(255, 255, 255, 0.88);
+    }
+
+    .v7-card-face__block {
+      text-shadow: none;
+      letter-spacing: normal;
+      white-space: normal;
+    }
+
+    .v7-card-face__block--selected,
+    .v7-card-face__block--overflow {
+      border-style: solid;
+    }
+  }
+}

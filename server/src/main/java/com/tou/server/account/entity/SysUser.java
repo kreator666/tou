@@ -1,9 +1,11 @@
 package com.tou.server.account.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.tou.server.common.mybatis.JsonbTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -13,7 +15,7 @@ import java.time.LocalDateTime;
  * C 端手机号用户与后台管理员共用，role 区分（USER/ADMIN）
  */
 @Data
-@TableName("sys_user")
+@TableName(value = "sys_user", autoResultMap = true)
 public class SysUser {
 
     @TableId(type = IdType.AUTO)
@@ -33,6 +35,11 @@ public class SysUser {
     private String avatar;
     /** 当前主题偏好 */
     private Long themeId;
+    /** 用户唯一公开主页 token（128bit base62 22 字符） */
+    private String publicToken;
+    /** 公共信息资产 JSON：name/role/org/bio/phone/wechat/email/douyin/red/website/avatar/brand_logo */
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private String identityAssets;
     /** USER / ADMIN */
     private String role;
     /** NORMAL / BANNED */

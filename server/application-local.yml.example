@@ -1,0 +1,10 @@
+# 复制为 server/application-local.yml 并填入真实值（application-local.yml 已在 .gitignore 中忽略）
+# 启动方式：SPRING_PROFILES_ACTIVE=local java -jar target/tou-server.jar
+# 也可直接用环境变量覆盖：WECHAT_MINIAPP_APPID / WECHAT_MINIAPP_SECRET / WECHAT_MINIAPP_ENV
+wechat:
+  miniapp:
+    appid: your-miniapp-appid
+    secret: your-miniapp-secret
+    env-version: develop
+auth:
+  password-register-enabled: true

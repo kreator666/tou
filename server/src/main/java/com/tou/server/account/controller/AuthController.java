@@ -1,6 +1,7 @@
 package com.tou.server.account.controller;
 
 import com.tou.server.account.service.AccountService;
+import com.tou.server.account.service.WechatAuthService;
 import com.tou.server.common.R;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.validation.annotation.Validated;
@@ -12,8 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * C 端认证：手机号 + 验证码登录（dev 固定 123456）、手机号/邮箱密码注册登录（ADR-010）；
- * 微信登录留 TODO 接口位（小程序上线后连同绑定一并接）。
+ * C 端认证：手机号 + 验证码登录（dev 固定 123456）、手机号/邮箱密码注册登录（ADR-010）、
+ * 微信小程序 code 静默登录（未配置 appid/secret 时走 dev mock）。
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -21,9 +22,11 @@ import java.util.Map;
 public class AuthController {
 
     private final AccountService accountService;
+    private final WechatAuthService wechatAuthService;
 
-    public AuthController(AccountService accountService) {
+    public AuthController(AccountService accountService, WechatAuthService wechatAuthService) {
         this.accountService = accountService;
+        this.wechatAuthService = wechatAuthService;
     }
 
     /** 发送短信验证码 */
@@ -50,13 +53,10 @@ public class AuthController {
         return R.ok(accountService.loginByPassword(req.account(), req.password()));
     }
 
-    /**
-     * 微信授权登录（TODO：M1 占位，接 wx-java SDK 后用 code 换 openid 登录；
-     * 绑定/解绑已有账号一并实现，wechat_openid 槽位已建）
-     */
+    /** 微信小程序静默登录：code 换 openid，自动注册/关联 → {token, user} */
     @PostMapping("/wechat")
-    public R<Void> wechatLogin() {
-        return R.error(501, "微信登录暂未开放，请使用手机号验证码或密码登录");
+    public R<Map<String, Object>> wechatLogin(@RequestBody @Validated WechatLoginReq req) {
+        return R.ok(wechatAuthService.login(req.code()));
     }
 
     public record SmsCodeReq(@NotBlank(message = "手机号不能为空") String phone) {
@@ -68,5 +68,8 @@ public class AuthController {
 
     public record AccountReq(@NotBlank(message = "账号不能为空") String account,
                              @NotBlank(message = "密码不能为空") String password) {
+    }
+
+    public record WechatLoginReq(@NotBlank(message = "code 不能为空") String code) {
     }
 }

@@ -35,17 +35,19 @@
 ├── jdk21/                  # Corretto 21
 ├── server/
 │   ├── tou-server.jar      # 后端（systemd: tou-server.service）
-│   ├── scripts/smoke.sh    # 冒烟脚本（服务器上 python3 版）
+│   ├── tou-server.env      # 微信小程序密钥（chmod 600，EnvironmentFile 挂载，不入仓）
+│   ├── scripts/smoke.sh    # 冒烟脚本（支持传 base_url）
 │   └── data/uploads/       # 上传文件（WorkingDirectory 相对路径）
 └── web/
-    ├── h5/                 # 落地页（vite base=/tou/）
+    ├── h5/                 # 落地页（vite base=/tou/，支持 /tou/u/{token} 与 /tou/c/{token}）
     ├── admin/              # 管理后台（vite base=/tou-admin/）
     └── app/                # C 端 H5（Taro publicPath=/tou-app/）
 ```
 
 - 服务管理：`systemctl status|restart tou-server`，日志 `/var/log/tou-server.log`
-- 环境变量（DB 密码、JWT_SECRET、H5_BASE_URL）在 `/etc/systemd/system/tou-server.service`
-- `sys_config.h5_base_url` 已改为 `https://comedyclaw.cn/tou`（库内值优先于环境变量）
+- 环境变量：DB 密码、`JWT_SECRET`、`H5_BASE_URL` 在 `/etc/systemd/system/tou-server.service`；微信小程序 `WECHAT_MINIAPP_APPID` / `WECHAT_MINIAPP_SECRET` / `WECHAT_MINIAPP_ENV` 以及生产安全开关 `SPRING_PROFILES_ACTIVE=prod`、`AUTH_PASSWORD_REGISTER_ENABLED=false`（关闭免验证密码注册）在 `/opt/tou/server/tou-server.env`（通过 `EnvironmentFile=-/opt/tou/server/tou-server.env` 加载）。模拟登录（123456 验证码 / Mock 微信 openid）已从代码中彻底移除。
+- `sys_config.h5_base_url` 已改为 `https://comedyclaw.cn/tou`（库内值优先于环境变量），用户唯一主页为 `{h5_base_url}/u/{user_token}`
+- **HTTPS 证书续期（2026-12-14 修复）**：`comedyclaw.cn` 由 `acme.sh`（ECC，webroot `/var/www/frontend`）签发至 `/etc/nginx/ssl/comedyclaw.{crt,key}`。原 crontab 仅有 `certbot renew` 导致证书 2026-12-07 过期，已续期至 2027-03-14 并补充定时任务：`17 3 * * * /root/.acme.sh/acme.sh --cron --home /root/.acme.sh > /dev/null`。
 - C 端「分享名片」短链由前端 `SHORT_LINK_BASE` 拼接（`miniprogram/src/config/index.ts`）：生产构建默认 `https://comedyclaw.cn/tou/c`，本地 dev 默认 `http://localhost:5173/c`，可用 `TARO_APP_SHARE_BASE` 覆盖；自有短域名 `t.*` 上线后统一切换
 
 ## 发布流程（Windows 本机 → ECS）
@@ -53,15 +55,19 @@
 **⚠️ Git Bash 构建必须用 cmd 包装**：MSYS 会把 `--base=/tou/` 和环境变量里的 `/tou-app/` 篡改成 `C:/Program Files/Git/...`，导致产物资源路径全错（白屏）。`MSYS_NO_PATHCONV=1` 又会让 pnpm 自身崩掉，唯一可靠姿势是 cmd 包装：
 
 ```bash
-# 1. 构建（在仓库根目录的 Git Bash 里）
+# 1. 构建（在仓库根目录的 Git Bash 里；先停掉本地 8080 后端避免 Windows jar 文件锁）
 cd server && mvn -q -DskipTests package && cd ..
 cd h5 && cmd //c "pnpm build --base=/tou/" && cd ..
 cd admin && cmd //c "set VITE_USE_MOCK=false&& pnpm build --base=/tou-admin/" && cd ..
 cd miniprogram && cmd //c "set TARO_APP_MOCK=false&& set TARO_PUBLIC_PATH=/tou-app/&& pnpm build:h5" && cd ..
+# 微信小程序真机/线上包（指向线上 API；勿用 dev:weapp 未压缩产物点预览，会超 2MB 报 80051）
+cd miniprogram && TARO_APP_MOCK=false TARO_APP_API_BASE=https://comedyclaw.cn/api pnpm build:weapp && cd ..
 # 验证：三个 index.html 的 src 应以 /tou/ /tou-admin/ /tou-app/ 开头（不能含 Program Files）
 
-# 2. 上传
+# 2. 备份并上传
+ssh claw 'cp /opt/tou/server/tou-server.jar /opt/tou/server/tou-server.jar.bak.$(date +%Y%m%d)'
 scp server/target/tou-server.jar claw:/opt/tou/server/
+scp server/scripts/smoke.sh claw:/opt/tou/server/scripts/
 tar -czf - -C h5/dist . | ssh claw 'rm -rf /opt/tou/web/h5/* && tar -xzf - -C /opt/tou/web/h5'
 tar -czf - -C admin/dist . | ssh claw 'rm -rf /opt/tou/web/admin/* && tar -xzf - -C /opt/tou/web/admin'
 tar -czf - -C miniprogram/dist-h5 . | ssh claw 'rm -rf /opt/tou/web/app/* && tar -xzf - -C /opt/tou/web/app'
@@ -70,11 +76,16 @@ tar -czf - -C miniprogram/dist-h5 . | ssh claw 'rm -rf /opt/tou/web/app/* && tar
 ssh claw 'systemctl restart tou-server'
 
 # 4. 验证
-ssh claw 'cd /opt/tou/server && bash scripts/smoke.sh http://127.0.0.1:8080'   # 期望 PASS=42 FAIL=0
-curl -sk https://comedyclaw.cn/api/config/public                               # 期望 code:0
+# 注意：线上已配置真实微信凭证，smoke.sh 的 mock 微信登录断言需用临时 mock 实例跑（如 SERVER_PORT=8081 WECHAT_MINIAPP_MOCK=true），期望 PASS=113 FAIL=0
+curl -s https://comedyclaw.cn/api/config/public                                # 期望 code:0
 ```
 
-注意：本地重新打包 jar 前需先停掉本地运行的后端（Windows 文件锁会导致 repackage 失败）。
+### 2026-12-14 碰头 V7 上线记录
+- 后端升级至 V8~V10（多名片与用户唯一 `public_token`、`saved_card`、`card_template`、微信 openid/unionid 唯一索引、Atmospheric Glass 四主题种子）；`tou-server.env` 配置真实小程序 `wx2b8fe2d536ea4434`。
+- 前端 `h5/` 收敛为纯匿名落地页（新增 `/tou/u/{token}` 唯一主页、Canvas 2D 十款动态背景、调 `/api/p/{token}/scheme` 引导小程序收卡）；`miniprogram` 新增名片夹、动态编辑器、打印网格工坊与会员 UI；个人主体小程序无 Scheme 权限时返回 `no_scheme_permission:true` 优雅降级。
+- 生产库（PostgreSQL 15.19 + Redis）全量冒烟 **PASS=108 FAIL=0**（移除模拟登录后）；同步修复 `comedyclaw.cn` 过期 SSL 证书并补齐 `acme.sh` 自动续期 crontab。
+- 修复小程序原生 `<input>` 默认高度被 padding 挤压成半高的问题（全局及编辑器/登录/数量输入框统一显式 `height` 与 `line-height`）；彻底移除 `123456` 模拟验证码与 Mock 微信登录，前端 `MOCK_ENABLED` 默认改为 `false`。
+- 真机上线前需在微信公众平台「开发管理 → 服务器域名」将 `https://comedyclaw.cn` 加入 `request` 合法域名。
 
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 

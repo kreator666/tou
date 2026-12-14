@@ -9,12 +9,12 @@ export interface SkuOption {
 }
 
 export const SKU_OPTIONS: SkuOption[] = [
-  { sku_id: 'pvc-clear', name: '透明 PVC 透卡', desc: '0.76mm 透明基材，NTAG213 芯片' },
-  { sku_id: 'pvc-frost', name: '磨砂半透卡', desc: '磨砂质感，NTAG213 芯片' },
-  { sku_id: 'metal-core', name: '金属芯透卡', desc: '金属夹层 + 透明覆面，NTAG216 芯片' },
+  { sku_id: 'pvc-clear', name: '透明 PVC 碰头卡', desc: '0.76mm 透明基材，NTAG213 芯片' },
+  { sku_id: 'pvc-frost', name: '磨砂半透碰头卡', desc: '磨砂质感，NTAG213 芯片' },
+  { sku_id: 'metal-core', name: '金属芯碰头卡', desc: '金属夹层 + 透明覆面，NTAG216 芯片' },
 ]
 
 /** 按 sku_id 取材质名（订单展示用，未匹配时原样返回） */
 export function skuName(skuId: string): string {
-  return SKU_OPTIONS.find((s) => s.sku_id === skuId)?.name || skuId || '标准透卡'
+  return SKU_OPTIONS.find((s) => s.sku_id === skuId)?.name || skuId || '标准碰头卡'
 }

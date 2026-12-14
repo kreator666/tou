@@ -1,0 +1,9 @@
+[data-theme="glass-day"] {--background:#F2F5F6;--surface:#FFF;--glass-tint:rgba(255,255,255,.18);--border:#D7E1E5;--text:#20333C;--secondary:#74858D;--supporting:#4D6570;--active:#267BFF;--ambient:#8BC5D4;--cta:#245778;--on-cta:#FFF}
+[data-theme="glass-night"] {--background:#111C24;--surface:#1C2C35;--glass-tint:rgba(185,220,232,.08);--border:#405966;--text:#E9F0F2;--secondary:#9CAFB8;--supporting:#9CAFB8;--active:#A8D5EE;--ambient:#367D90;--cta:#A8D5EE;--on-cta:#112B3A}
+[data-theme="member-day"] {--background:#F5F2EA;--surface:#FFFCF5;--glass-tint:rgba(255,255,255,.45);--border:#DDD7C9;--text:#27343B;--secondary:#8B8172;--supporting:#625B4F;--active:#267BFF;--ambient:#C7AE84;--gold:#B79A67;--cta:#245778;--on-cta:#FFF}
+[data-theme="member-night"] {--background:#18211F;--surface:#202725;--glass-tint:rgba(229,213,178,.07);--border:#4A554E;--text:#F0EEE6;--secondary:#AAA89E;--supporting:#AAA89E;--active:#A8D5EE;--ambient:#8A724B;--gold:#B99B67;--cta:#A8D5EE;--on-cta:#112B3A}
+
+/* Navigation selected state. Shared by all four destinations. */
+[data-theme="glass-day"],[data-theme="member-day"]{--tab-top:#E8F2F7;--tab-bottom:#CEDFEA;--tab-edge:#A8C2D1;--tab-ink:#24495D}
+[data-theme="glass-night"]{--tab-top:#365061;--tab-bottom:#283D49;--tab-edge:#577789;--tab-ink:#E1EFF6}
+[data-theme="member-night"]{--background:#18211F;--surface:#26312D;--border:#46564F;--supporting:#BAC6BD;--tab-top:#40564E;--tab-bottom:#2E403B;--tab-edge:#60796D;--tab-ink:#EEF4EF;--member-surface:#333127;--member-edge:#817252;--member-ink:#E3C894}

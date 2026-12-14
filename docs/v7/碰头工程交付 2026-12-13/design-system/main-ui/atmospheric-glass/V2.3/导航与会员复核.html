@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>V2.3 · 导航与会员复核</title><link rel="stylesheet" href="tokens.css">
+<style>
+*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;background:#e7eef1;color:#20333c;margin:0}main{max-width:1000px;margin:auto;padding:25px}h1{margin-top:0}h2{font-size:18px}article{background:var(--background);color:var(--text);border-radius:20px;padding:16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:5px;background:var(--glass-tint);border:1px solid var(--border);border-radius:14px}button{font:inherit;color:inherit;cursor:pointer}nav button{display:grid;justify-items:center;align-content:center;gap:4px;min-height:48px;background:transparent;border:1px solid transparent;border-radius:10px;color:var(--supporting);font-size:12px;white-space:nowrap}nav button[aria-pressed=true]{background:linear-gradient(var(--tab-top),var(--tab-bottom));border-color:var(--tab-edge);color:var(--tab-ink);font-weight:700}i{display:inline-block;width:18px;height:18px;background:currentColor;mask:var(--icon) center/contain no-repeat;flex:none}.card{margin-top:15px;padding:14px;background:var(--member-surface,var(--surface));border:1px solid var(--member-edge,var(--border));border-radius:12px}.card strong{color:var(--member-ink,var(--text))}.cta{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:48px;border-radius:12px;border:1px solid var(--border);background:var(--cta);color:var(--on-cta);font-weight:650}.ctas{display:flex;gap:8px;margin-top:8px}.ref{display:inline-flex;align-items:center;gap:6px;margin:0 18px 8px 0}@media(max-width:720px){.grid{grid-template-columns:1fr}}
+</style><main><h1>V2.3 · 导航与会员</h1><p>点选任一栏目，对照同主题下的选中色。四格共享按钮结构。</p><div class="grid" id="grid"></div><h2>V1.9 图标核对</h2><div id="icons"></div></main>
+<script>
+const folder='../../../icons/V1.9/svg/24/';
+function icon(k){const n=document.createElement('i');n.style.setProperty('--icon', 'url("'+folder+k+'.svg")');n.setAttribute('aria-hidden','true');return n;}
+const titles=['名片','名片夹','名片工坊','我的'];
+for(const [mode,label] of [['glass-day','清透白昼'],['glass-night','深邃夜幕'],['member-day','珍珠会员'],['member-night','烟晶会员']]){
+ const a=document.createElement('article');a.dataset.theme=mode;a.innerHTML='<h2>'+label+'</h2><nav aria-label="主导航预览"></nav>';
+ const nav=a.querySelector('nav');
+ for(const [j,k] of ['nav-card','nav-holder','nav-workshop','nav-account'].entries()){
+  const b=document.createElement('button');b.type='button';b.append(icon(k),document.createTextNode(titles[j]));b.setAttribute('aria-pressed',String(j===0));b.onclick=()=>{for(const n of nav.children)n.setAttribute('aria-pressed',String(n===b));};nav.append(b);
+ }
+ if(mode.startsWith('member')){
+  const card=document.createElement('div');card.className='card';card.innerHTML='<strong class="ref">碰头会员</strong><p>开启专属模板、作品与视频展示。</p><button class="cta" type="button">激活会员</button>';
+  card.querySelector('strong').prepend(icon('workshop-membership'));card.querySelector('button').prepend(icon('confirm'));a.append(card);
+ }
+ document.querySelector('#grid').append(a);
+}
+for(const [k,label] of [['contact-wechat','微信联系'],['card-detail','名片详情'],['workshop-ai','AI 抽卡']]){
+ const x=document.createElement('span');x.className='ref';x.append(icon(k),document.createTextNode(label));document.querySelector('#icons').append(x);
+}
+</script></html>

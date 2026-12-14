@@ -2,7 +2,7 @@
   "name": "tou-miniprogram",
   "version": "1.0.0",
   "private": true,
-  "description": "透 TOU 微信小程序（用户端）",
+  "description": "碰头微信小程序（用户端）",
   "scripts": {
     "dev:weapp": "taro build --type weapp --watch",
     "build:weapp": "taro build --type weapp",

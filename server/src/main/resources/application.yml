@@ -47,6 +47,17 @@ jwt:
 h5:
   base-url: ${H5_BASE_URL:http://localhost:5173}
 
+# 微信小程序（NFC 碰卡 H5 → URL Scheme 拉起小程序收卡 / 静默登录）
+wechat:
+  miniapp:
+    appid: ${WECHAT_MINIAPP_APPID:}
+    secret: ${WECHAT_MINIAPP_SECRET:}
+    env-version: ${WECHAT_MINIAPP_ENV:release}
+
+# 认证安全开关：生产环境未接邮箱验证前，置 false 关闭免验证密码注册
+auth:
+  password-register-enabled: ${AUTH_PASSWORD_REGISTER_ENABLED:true}
+
 # 上传文件本地存储目录（M1 本地磁盘，OSS 留 TODO）
 upload:
   dir: ${UPLOAD_DIR:data/uploads}

@@ -3,6 +3,10 @@
 电子名片公开主页:访客碰 NFC 透卡或扫码后,经短链 `https://域名/c/{token}` 打开本页面,
 查看持卡人的动态名片(架构 4.2 触碰分流、4.3 名片二维动画,ADR-006/ADR-007)。
 
+落地页为**纯匿名访客页**:仅提供名片浏览、3D 翻面、横竖版切换、下载 vCard、分享链接与
+「保存到名片夹」入口;不承载短信登录、JWT 登录态或名片夹列表管理。「保存到名片夹」统一
+通过后端匿名接口获取参数并拉起微信小程序收卡页(本地开发模式展示联调引导抽屉)。
+
 技术栈:React 18 + TypeScript + Vite + pnpm,无 UI 框架,首屏体积优先。
 
 ## 启动方式
@@ -23,19 +27,33 @@ pnpm build      # 类型检查 + 产物构建(输出 dist/)
 pnpm preview    # 预览构建产物
 ```
 
-dev server 默认端口 **5174**。
+dev server 默认端口 **5173**。
 
 ## 路由与 mock 预览入口
 
-`/c/:token` 与 `/p/:token` 均渲染名片页。mock 模式下用 token 区分预览场景:
+`/u/:token`、`/c/:token` 与 `/p/:token` 均渲染名片页。mock 模式下用 token 区分预览场景:
 
 | 地址 | 场景 |
 |---|---|
-| `/c/demo` | 商务主题、无头像 → 随机像素小人(seed=姓名) |
-| `/c/minimal` | 极简科技主题 + 带头像 → 像素化动画路径 |
-| `/c/noanim` | animConfig 为空 → 像素化动画用默认参数 |
+| `/c/demo` | V7 名片(编辑版式)+ 无头像兜底;保存时弹出「前往小程序保存」mock 引导抽屉 |
+| `/c/minimal` | 居中版式 + 带头像 |
+| `/c/grid` | 横版 85:54 + 4×5 网格模式 + 远山主题 |
+| `/c/scheme` | 模拟返回 `mock:false` 与 URL Scheme,预览「正在打开微信…」兜底抽屉 |
+| `/c/<themeKey>` | 预览对应 V7 动态主题(如 `spectrum`、`plasma`、`mountain`) |
 | `/c/lost` | 卡片已挂失 → 受限提示页 |
 | `/c/inactive` | 卡片未激活/停用 → 受限提示页 |
+
+## 保存到名片夹(跳转微信小程序)
+
+1. 访客点击「保存到名片夹」,按钮进入「正在唤起微信…」防重复点击状态,同时上报
+   `save_holder_click` 埋点,并匿名调用 `POST /api/p/{token}/scheme`。
+2. **真机模式**(`mock === false && scheme` 非空):直接执行 `window.location.href = scheme`
+   拉起微信 App,直达小程序收卡页 `/pages/receive/index?token=...`;同时弹出轻量提示抽屉
+   「正在打开微信…若未跳转，请确认已安装微信后重试」,提供「重试打开」与「下载联系人 .vcf」。
+3. **本地开发模式**(`mock === true`)或**接口请求失败**:弹出「前往小程序保存」引导抽屉,
+   说明本地未配置真实小程序 AppID,展示目标路径 `/pages/receive/index`、参数 `query` 与
+   `env_version`,提供「复制收卡参数」「复制名片链接」「下载联系人 .vcf」兜底操作
+   (请求失败时附带接口错误提示,并使用本地兜底 `token={token}` 参数)。
 
 ## 目录结构
 
@@ -46,11 +64,12 @@ h5/
 ├── public/
 │   └── mock-avatar.svg         mock 头像(扁平人像,供特征提取路径演示)
 └── src/
-    ├── main.tsx / App.tsx      入口与极简路由(/c/:token、/p/:token)
-    ├── types.ts                CardData/Profile/Contact/ThemeToken/AnimConfig 类型
+    ├── main.tsx / App.tsx      入口与极简路由(/u/:token、/c/:token、/p/:token)
+    ├── types.ts                CardData/Profile/Contact/ThemeToken/AnimConfig/WeappSchemeData 类型
     ├── api/
-    │   ├── client.ts           fetchCardData(GET /api/p/{token})、reportEvent(sendBeacon 优先)
-    │   └── mock.ts             本地 mock 数据(VITE_USE_MOCK=true 时动态引入)
+    │   ├── client.ts           request/ApiError、fetchCardData(GET /api/p/{token})、
+    │   │                       fetchWeappScheme(POST /api/p/{token}/scheme)、reportEvent(sendBeacon 优先)
+    │   └── mock.ts             本地 mock 名片数据与 scheme 模拟(VITE_USE_MOCK=true 时动态引入)
     ├── theme/themes.ts         business / minimal-tech 两套兜底主题,token JSON → CSS variables
     ├── anim/
     │   ├── portraitFeatures.ts 头像人物特征提取(发色/肤色/衣色/发型,
@@ -76,11 +95,13 @@ h5/
     │   ├── decorations.ts      8 个 SVG 装饰图元数据(与 miniprogram 端一致)
     │   └── DecorationsLayer.tsx 装饰叠加层(动态区最上层,三种模式都渲染)
     ├── components/
-    │   ├── CardPage.tsx        名片页:首屏文本 + 快捷联系按钮 + 打码联系方式列表
+    │   ├── CardPage.tsx        名片页:V7 卡面 + 快捷联系按钮 + 打码联系方式列表 + 保存到名片夹
+    │   ├── WeappSaveSheet.tsx  保存引导玻璃抽屉(真机 scheme 重试 / 本地 mock 收卡参数复制)
     │   ├── StaticAvatar.tsx    静态照片头像(无头像/加载失败回退静态随机像素小人)
     │   ├── WeChatBanner.tsx    微信内小程序引导条(wx-open-launch-weapp 占位 TODO)
     │   └── RestrictedPage.tsx  LOST/INACTIVE 受限提示页
     ├── utils/
+    │   ├── clipboard.ts        剪贴板复制(navigator.clipboard + execCommand 降级)
     │   ├── network.ts          弱网检测(saveData/2g)+ 省流模式手动开关(localStorage)
     │   ├── ua.ts               微信 UA 检测
     │   └── vcard.ts            vCard 3.0 生成与 .vcf 下载
@@ -107,7 +128,8 @@ h5/
 | 接口 | 用途 | 代码位置 |
 |---|---|---|
 | `GET /api/p/{token}` | 名片公开数据,信封 `{code,message,data}` | `src/api/client.ts` fetchCardData |
-| `POST /api/p/{token}/events` | 埋点 `{action}`:`enter` / `contact_click` / `wechat_copy` / `save_contact` / `video_play`,sendBeacon 优先 | `src/api/client.ts` reportEvent |
+| `POST /api/p/{token}/scheme` | 匿名获取微信小程序收卡页参数,`data:{mock,scheme,path,query,env_version}` | `src/api/client.ts` fetchWeappScheme |
+| `POST /api/p/{token}/events` | 埋点 `{action}`:`enter` / `contact_click` / `wechat_copy` / `save_contact` / `save_holder_click`,sendBeacon 优先 | `src/api/client.ts` reportEvent |
 | `/api` `/uploads` dev 代理 | vite proxy → `http://localhost:8080` | `vite.config.ts` |
 
 data 字段约定:`profile(displayName,title,company,bio,avatar,contacts[{type,value,visibility}])`、

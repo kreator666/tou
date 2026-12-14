@@ -42,7 +42,7 @@ pnpm build:h5
 
 1. 执行 `pnpm build:weapp`（或保持 `pnpm dev:weapp` watch）。
 2. 微信开发者工具 → 导入项目 → 选择 `miniprogram/` 目录（`project.config.json` 中 `miniprogramRoot` 已指向 `dist/`）。
-3. appid 使用测试号（`touristappid`）即可预览；`project.config.json` 已关闭 `urlCheck`，方便联调本地接口。
+3. `project.config.json` 已配置正式 AppID（`wx2b8fe2d536ea4434`），并关闭 `urlCheck` 方便联调本地接口。若需真实微信登录，请先在开发者工具右上角登录微信账号，并在「详情 → 基本信息」确认 AppID 未被改成测试号（`touristappid` 会进入游客模式，`wx.login` 仅返回模拟 code）。
 
 ## mock 开关
 

@@ -1,0 +1,195 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>碰头 · 打印网格交互审查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9ede7;color:#172a23;font:16px system-ui,sans-serif}main{max-width:510px;margin:auto;background:#f8f9f5;min-height:100dvh;padding:16px}header,footer{position:sticky;background:#f8f9f5;z-index:3;padding:8px 0;display:flex;gap:8px;justify-content:space-between;align-items:center}header{top:0}footer{bottom:0}h1{font-size:24px}h2{font-size:19px}p{line-height:1.5}button,input,select,textarea{font:inherit}button{background:#fff;color:inherit;border:1px solid #aabbb1;border-radius:10px;padding:10px;cursor:pointer;min-height:44px}button[aria-pressed=true],.primary{background:#173d32;color:white}button img{width:20px;vertical-align:middle;margin-right:5px}label{display:block;margin:8px 0}label input:not([type=file]),select,textarea{padding:8px;border:1px solid #aabbb1;border-radius:8px;max-width:100%}.bar{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.grid{display:grid;grid-template:repeat(10,minmax(0,1fr))/repeat(4,minmax(0,1fr));aspect-ratio:54/85;max-height:46dvh;width:min(95%,280px);margin:auto;border:8px solid #eca4a1;background:var(--paper,#fff);color:var(--ink,#172a23);position:relative}.grid button{min-height:0;min-width:0;border-radius:0;padding:0;border:1px solid #59726555;overflow:hidden}.grid button.occupied{background:#72b49a66}.grid button.conflict{outline:3px solid #b23d38;z-index:2}.grid button.qr{background:#dfc688}.grid img{width:100%;height:100%;object-fit:contain}.vertical{writing-mode:vertical-rl}.palette{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.palette i{display:inline-block;width:16px;height:16px;border-radius:50%;margin:2px}dialog{position:fixed;inset:auto 0 0;max-height:80dvh;width:min(100%,510px);margin:0 auto;padding:16px;border:0;border-radius:18px 18px 0 0}dialog header{position:sticky;background:white}dialog::backdrop{background:#11261e88}small{color:#52695d}
+.grid{column-gap:4px;row-gap:3px;padding:5px}.grid button{padding:2px;font-size:12px;overflow-wrap:anywhere}.grid button img.field-icon{width:13px;height:13px;object-fit:contain;vertical-align:middle;margin-inline-end:3px}.grid .field-render{z-index:1;text-align:start;background:transparent;padding:4px;min-width:0;overflow:hidden;overflow-wrap:anywhere;font-size:var(--field-size,12px);align-self:stretch}.grid .field-render.selected{outline:2px solid #087754;outline-offset:-2px}.grid .field-render .field-icon{filter:var(--icon-filter,none)}.sticker{border-radius:8px;padding:8px;background:var(--sticker);color:#172a23}.grid.preview button{border-color:transparent;background:transparent}.grid.preview button.qr{background:transparent}.grid button.target{outline:2px solid #087754;outline-offset:-2px}.grid button.target.invalid{outline-color:#b23d38}
+</style>
+<main><header><strong>碰头 · 工坊审查</strong><button id="home">工坊首页</button></header><section id="page"></section><p id="status" role="status"></p></main>
+<dialog id="sheet"><header><strong id="sheetTitle"></strong><button id="close">关闭</button></header><div id="sheetBody"></div></dialog>
+<script>
+const $=id=>document.getElementById(id), icons='./icons/';
+const fields={name:'姓名',role:'职位',org:'公司',bio:'简介',phone:'电话',email:'邮箱',website:'网站',wechat:'微信',douyin:'抖音',red:'小红书',avatar:'头像',logo:'Logo',qr:'微信二维码'};
+const contactIcons={phone:'contact-phone',email:'contact-email',website:'card-website',wechat:'contact-wechat',douyin:'contact-douyin',red:'contact-xiaohongshu'};
+const fieldIcons={role:'field-role',org:'field-organization',bio:'field-bio',...contactIcons};
+const iconMap={name:'card-detail',...fieldIcons,avatar:'nav-account',logo:'card-logo',qr:'workshop-qr'};
+const contactFields=['phone','email','website','wechat','douyin','red'];
+const isImageField=id=>id==='avatar'||id==='logo';
+const readStore=key=>{try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}};
+const localKey='pengtou-print-review-profile';
+const savedV7=readStore('pengtou-v7');
+let profile=readStore(localKey)||savedV7?.profile||{name:'林岚蓝',role:'活动策划',org:'',wechat:'',douyin:'',red:''};
+let sourceLabel=readStore(localKey)?'审查台本地资料':savedV7?.profile?.name?'V7 个人信息资产':'示例身份';
+const modes={icon:'图标 + 内容',prefix:'文字前缀 + 内容',plain:'仅内容'};
+let suggestion=[];
+let sizes={}, sticker=false, adding=false;
+function defaultMode(id){return contactIcons[id]?'icon':contactFields.includes(id)?'prefix':'plain';}
+function assetImage(value){return /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(value||'')?value:'';}
+const palettes=[
+['薄荷可乐','#E7F7E4','#193C30','#FF7867'],['海盐蓝莓','#EEF5FF','#202C68','#A894FF'],
+['柑橘汽水','#FFF3DB','#533225','#FF9444','#F5CD55'],['树莓奶油','#FFE7F1','#682D4E','#ED79AA'],
+['紫苏青柠','#E5F4C7','#352955','#A893DF'],['晴空番茄','#E9F6FF','#142C55','#FA6258'],
+['陶土青瓷','#F7E9DD','#25483B','#BF6B50'],['焦糖冰蓝','#DFF3F8','#40312A','#D78D4A'],
+['午夜霓虹','#192542','#F4F5FF','#5FF1BC','#F691D7'],['奶油松绿','#FFF6D9','#173E37','#93B4A5']];
+const btn=(label,action,value='',icon='')=>'<button data-act="'+action+'" data-value="'+value+'">'+(icon?'<img alt="" src="'+icons+icon+'.svg">':'')+label+'</button>';
+let side='front', current='name', direction='horizontal', span=2, draft={front:[],back:[]}, practice='', palette=0, pending=0, qr='', elapsed=0, started=0, sent=false, mail=false, conflict=[], requirements={}, template='简约理性', markers={}, hidden={}, dragId='';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function panel(title,html){$('sheetTitle').textContent=title;$('sheetBody').innerHTML=html;if(!$('sheet').open)$('sheet').showModal();}
+function show(html){$('page').innerHTML=html;$('status').textContent='';}
+function workshop(){show('<h1>名片工坊</h1><p>先确认你想印什么，再选模板或设计服务。</p><div class="bar">'+btn('开始制卡','needs','','workshop-print')+btn('新手教学','tutorial','','workshop-grid')+btn('个人信息','profile','','nav-account')+(mail?btn('站内信 · 1','inbox'):'')+'</div>'+services());}
+function services(){return '<h2>设计服务</h2><div class="bar">'+btn('AI 抽卡／设计','service','ai','workshop-ai')+btn('联系设计师','service','designer','workshop-designer')+btn('使用 Skill','service','skill','workshop-membership')+'</div>';}
+function needs(){show('<h1>制卡需求</h1><label>用途 <input id="use" value="'+esc(requirements.use)+'" placeholder="例如活动现场交换"></label><label>预算 <input id="budget" value="'+esc(requirements.budget)+'" placeholder="例如 300 元以内"></label><label>纸张质感 <select id="paper"><option>未选</option>'+['细纹','哑光','高白'].map(x=>'<option '+(requirements.paper===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>参考说明 <textarea id="reference">'+esc(requirements.reference)+'</textarea></label>'+btn('继续选模板','templates')+services());}
+function keepNeeds(){if($('use'))requirements={use:$('use').value,budget:$('budget').value,paper:$('paper').value,reference:$('reference').value};}
+const columns=4, rows=10;
+const spanLimit=orientation=>orientation==='horizontal'?columns:rows;
+function rect(start,w,h){const x=start%columns,y=Math.floor(start/columns);if(x+w>columns||y+h>rows)return [];return Array.from({length:w*h},(_,i)=>start+i%w+columns*Math.floor(i/w));}
+function fieldContent(id){
+ if(isImageField(id)){const src=assetImage(profile[id]);return src?'<img alt="'+fields[id]+'" src="'+src+'">':'';}
+ const value=esc(profile[id]);if(!value)return '';
+ const mode=id==='name'?'plain':markers[id]||defaultMode(id);
+ if(mode==='icon'&&fieldIcons[id])return '<img class="field-icon" alt="" src="'+icons+fieldIcons[id]+'.svg">'+value;
+ return (mode==='prefix'?fields[id]+'：':'')+value;
+}
+function seededItems(preferred=[]){
+ const ids=[...new Set(['name',...preferred,'role','org',contactFields.find(id=>profile[id])])].filter(id=>profile[id]).slice(0,5);
+ return ids.map((id,index)=>{const n=index*8,w=id==='name'||contactFields.includes(id)?4:3;return {id,cells:rect(n,w,1),w,h:1,direction:'horizontal'};});
+}
+function grid(preview=false){
+ const items=draft[side].filter(item=>!hidden[item.id]), reserve=side==='back'?rect(22,2,4):[];
+ return '<div class="grid '+(preview?'preview':'')+'" style="--paper:'+palettes[palette][1]+';--ink:'+palettes[palette][2]+';--icon-filter:'+(palette===8?'invert(1)':'none')+'">'+Array.from({length:40},(_,n)=>{
+ const item=items.find(x=>x.cells.includes(n));const hit=conflict.includes(n);
+
+ const skin=(item?'occupied ':'')+(reserve.includes(n)?'qr ':'')+(hit?'conflict':'');
+ const row=Math.floor(n/4)+1,col=n%4+1;
+ return '<button class="'+skin+'" style="grid-column:'+col+';grid-row:'+row+'" data-act="'+(preview?'noop':'cell')+'" data-value="'+n+'" '+(!preview&&item?'draggable="true" data-drag="'+item.id+'"':'')+' aria-label="第'+row+'行第'+col+'列">'+(!item&&n===22&&reserve.length&&!preview?'微信码区':'')+'</button>';
+ }).join('')+items.map(item=>{
+   const n=item.cells[0],col=n%4+1,row=Math.floor(n/4)+1;
+   const value=item.id==='qr'?(qr?'<img alt="微信二维码" src="'+qr+'">':'待上传码'):fieldContent(item.id);
+   const tag=preview?'div':'button';
+   return '<'+tag+' class="field-render '+(item.direction==='vertical'?'vertical ':'')+(!preview&&current===item.id?'selected':'')+'"'
+     +(!preview?' data-act="select-card-field" data-value="'+item.id+'" data-cell="'+n+'" draggable="true" data-drag="'+item.id+'"':'')
+     +' style="grid-column:'+col+' / span '+item.w+';grid-row:'+row+' / span '+item.h+';--field-size:'+(sizes[item.id] || (item.id==='name'?16:12))+'px">'+value+'</'+tag+'>';
+
+ }).join('')+'</div>';
+}
+function editor(){show('<h1>'+(practice?'排版练习':'名片打印网格工作台')+'</h1><small>打印参数　54 × 85 mm 竖卡示意 · 粉边为安全区提示</small><div class="bar">'+btn('正面','side','front')+btn('背面','side','back')+btn('颜色板','colors','','workshop-color')+'</div>'+grid()
+ +'<div class="bar">'+btn('添加内容','add-content','','add')+btn('上一项','cycle','-1','previous')+btn(fields[current],'noop')+btn('下一项','cycle','1','next')+'</div>'
+ +(adding?'<div class="bar">'+fieldButtons()+'</div><small>拖到卡面，或选内容后点空格。</small>':'')
+ +'<div class="bar">'+btn('横排','direction','horizontal')+btn('竖排','direction','vertical')+spanOptions()+btn('移除','remove')+'</div>'+fieldOptions()+(!practice?'<div class="bar">'+btn('AI 排版建议','ai-layout','','workshop-ai')+'</div>':'')
+ +'<footer>'+btn(practice?'结束练习':'保存草稿','save')+btn('预览与预检','preview','', 'workshop-print')+'</footer>');
+ if($('field-span'))$('field-span').onchange=e=>setFormat('span',e.target.value);
+ if($('font-size'))$('font-size').onchange=e=>{sizes[current]=Number(e.target.value);editor();};
+ if($('field-visible'))$('field-visible').onchange=e=>{hidden[current]=!e.target.checked;editor();};
+ if($('field-image'))$('field-image').onchange=e=>{const f=e.target.files[0],id=current;if(f){const reader=new FileReader();reader.onload=()=>{if(assetImage(reader.result)){profile[id]=reader.result;editor();}};reader.readAsDataURL(f);}};
+ for(const b of $('page').querySelectorAll('[data-act]'))if(({field:current,side,direction,span:String(span),marker:markers[current]||defaultMode(current)})[b.dataset.act]===b.dataset.value)b.setAttribute('aria-pressed','true');}
+function fieldButtons(){
+ return Object.entries(fields).map(([key,label])=>btn(label,'field',key,iconMap[key]).replace('<button','<button draggable="true" data-drag="'+key+'"')).join('');
+}
+function selectField(id){
+ current=id;
+ const item=draft[side].find(x=>x.id===id);
+ if(item){direction=item.direction;span=direction==='vertical'?item.h:item.w;}
+}
+function fieldOptions(){
+ if(current==='qr')return '';
+ const image=isImageField(current);
+ return '<section><small>'+esc(sourceLabel)+'</small><div>'+fieldContent(current)+'</div>'
+  +(!image?'<label>字号 <select id="font-size">'+[10,12,14,16,18,20].map(n=>'<option value="'+n+'" '+(n===(sizes[current]||(current==='name'?16:12))?'selected':'')+'>'+n+' px</option>').join('')+'</select></label>':'')
+  +(current!=='name'&&current!=='qr'&&!image?'<div class="bar">'+Object.entries(modes).filter(([key])=>key!=='icon'||fieldIcons[current]).map(([key,label])=>btn(label,'marker',key)).join('')+'</div>':'')
+  +'<label><input type="checkbox" id="field-visible" '+(!hidden[current]?'checked':'')+'>在卡片显示</label>'
+  +(image?'<label>选择'+fields[current]+'<input type="file" id="field-image" accept="image/png,image/jpeg,image/webp,image/gif"></label>':'')+'</section>';
+}
+function spanOptions(){
+ if(current==='qr')return '<small>二维码固定 4 行 × 2 列</small>';
+ return '<label>占格（行 × 列） <select id="field-span">'+Array.from({length:spanLimit(direction)},(_,i)=>{
+  const n=i+1, label=direction==='horizontal'?'1 × '+n:n+' × 1';
+  const full=n===spanLimit(direction)?(direction==='horizontal'?' · 整行':' · 整列'):'';
+  return '<option value="'+n+'" '+(n===span?'selected':'')+'>'+label+full+'</option>';
+ }).join('')+'</select></label>';
+}
+function placement(id,n,w,h){
+ const origin=w===columns?n-n%columns:h===rows?n%columns:n;
+ const cells=rect(origin,w,h),reserved=rect(22,2,4);
+ const used=draft[side].filter(item=>item.id!==id).flatMap(item=>item.cells);
+ const blocked=!cells.length||cells.some(i=>used.includes(i)||(side==='back'&&id!=='qr'&&reserved.includes(i)))
+   ||(id==='qr'&&(side!=='back'||origin!==22));
+ return {cells,blocked};
+}
+function place(n){
+ const w=current==='qr'?2:direction==='horizontal'?span:1,h=current==='qr'?4:direction==='vertical'?span:1;
+ const {cells,blocked}=placement(current,n,w,h);
+ if(blocked){conflict=cells.length?cells:[n];editor();$('status').textContent='位置冲突或超界，原来位置已保留。';return;}
+ adding=false;hidden[current]=false;draft[side]=draft[side].filter(i=>i.id!==current).concat({id:current,cells,w,h,direction});conflict=[];editor();
+}
+function setFormat(key,value){
+ const old={span,direction};if(key==='span')span=Number(value);else direction=value;
+ span=Math.max(1,Math.min(span,spanLimit(direction)));
+ const item=draft[side].find(x=>x.id===current);
+ if(!item||current==='qr'){editor();return;}
+ place(item.cells[0]);if(conflict.length){span=old.span;direction=old.direction;editor();$('status').textContent='尺寸或方向有冲突，保留上一有效设置。';}
+}
+function palettePanel(){panel('颜色台','<p>10 套预设。第一色为卡片底色，第二色为文字，第三色为强调色，可预览为 NFC 贴纸外观。</p><div class="palette">'+palettes.map((p,i)=>'<button data-act="pick" data-value="'+i+'" aria-pressed="'+(i===pending)+'">'+p[0]+'<br>'+p.slice(1).map(c=>'<i style="background:'+c+'"></i>').join('')+'</button>').join('')+'</div>'+ '<p style="padding:12px;background:'+palettes[pending][1]+';color:'+palettes[pending][2]+'">卡底与文字预览 · <strong>'+esc(profile.name)+'</strong></p><p><span class="sticker" style="--sticker:'+palettes[pending][3]+'">NFC 贴纸示意</span></p>'+btn('应用配色','apply')+btn(sticker?'隐藏 NFC 贴纸示意':'显示 NFC 贴纸示意','sticker')+btn('AI 推荐配色','ai-color')+btn('模拟达到邀请阈值','threshold')+(mail?btn('查看站内信','inbox'):''));}
+const endTimer=()=>{if(started){elapsed+=performance.now()-started;started=0;}};
+function track(){endTimer();if($('sheet').open&&$('sheetTitle').textContent==='颜色台'&&!document.hidden)started=performance.now();}
+setInterval(()=>{if(started&&elapsed+performance.now()-started>=60000&&!sent)invite();},1000);
+function invite(){sent=true;mail=true;if($('sheetTitle').textContent==='颜色台')palettePanel();}
+document.addEventListener('visibilitychange',track);$('sheet').addEventListener('close',endTimer);
+$('close').onclick=()=>$('sheet').close();$('home').onclick=()=>{keepNeeds();if($('sheet').open)$('sheet').close();if(practice)restorePractice();workshop();};
+document.addEventListener('dragstart',e=>{const b=e.target.closest('[data-drag]');if(b){dragId=b.dataset.drag;e.dataTransfer.setData('text/plain',dragId);}});
+document.addEventListener('dragover',e=>{const cell=e.target.closest('[data-act=cell],[data-cell]');if(!cell||!dragId)return;e.preventDefault();const item=draft[side].find(x=>x.id===dragId);const n=Number(cell.dataset.cell??cell.dataset.value),isQR=dragId==='qr';const w=isQR?2:(item?item.w:direction==='horizontal'?span:1),h=isQR?4:(item?item.h:direction==='vertical'?span:1);const {cells,blocked}=placement(dragId,n,w,h);document.querySelectorAll('.grid button').forEach(b=>{const hit=(cells.length?cells:[n]).includes(Number(b.dataset.value));b.classList.toggle('target',hit);b.classList.toggle('invalid',hit&&blocked);});});
+document.addEventListener('drop',e=>{const b=e.target.closest('[data-act=cell],[data-cell]'),id=e.dataTransfer.getData('text/plain');if(b&&Object.hasOwn(fields,id)){e.preventDefault();current=id;const item=draft[side].find(x=>x.id===id);if(item){direction=item.direction;span=direction==='vertical'?item.h:item.w;}place(Number(b.dataset.cell??b.dataset.value));}});
+document.addEventListener('dragend',()=>{dragId='';document.querySelectorAll('.grid .target').forEach(b=>b.classList.remove('target','invalid'));});
+let savedPractice;
+function restorePractice(){({draft,side,current,span,direction,palette,qr,markers,hidden,sizes,sticker,adding}=savedPractice);practice='';}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,v=b.dataset.value;
+ if(a==='needs')needs();
+ if(a==='templates'){keepNeeds();show('<h1>选择静态模板</h1>'+['简约理性','几何科技','经典居中'].map(x=>btn(x,'edit',x)).join(''));}
+ if(a==='edit'){template=v;if(!draft.front.length&&!draft.back.length)draft.front=seededItems();editor();}
+ if(a==='tutorial')panel('新手教学',btn('自由排版','practice','free')+btn('磁吸网格','practice','grid')+btn('跳过','dismiss'));
+ if(a==='dismiss')$('sheet').close();
+ if(a==='practice'){savedPractice={draft,side,current,span,direction,palette,qr,markers,hidden,sizes,sticker,adding};markers={};hidden={};sizes={};sticker=false;adding=false;draft={front:[],back:[]};side='front';practice=v;$('sheet').close();if(v==='free')show('<h1>自由排版练习</h1><p>添加文字后拖动，再试字号。</p><div id="free" style="height:160px;background:#ddd;position:relative"><span id="freeText" draggable="true" style="position:absolute">林岚蓝</span></div><label>文字 <input id="freeValue"></label><label>字号 <input id="freeSize" type="range" min="12" max="40"></label>'+btn('完成练习','save'));else editor();if($('free')){$('free').ondragover=e=>e.preventDefault();$('free').ondrop=e=>{e.preventDefault();const r=$('free').getBoundingClientRect();$('freeText').style.left=Math.max(0,Math.min(r.width-70,e.clientX-r.left))+'px';$('freeText').style.top=Math.max(0,Math.min(120,e.clientY-r.top))+'px';};$('freeValue').oninput=e=>$('freeText').textContent=e.target.value;$('freeSize').oninput=e=>$('freeText').style.fontSize=e.target.value+'px';}}
+ if(a==='field'){selectField(v);if(v==='qr'){side='back';place(22);panel('印刷微信二维码','<p>选择真实微信码图片。卡背保留 2 × 2 印刷示意区。</p><input id="qrFile" type="file" accept="image/*">');$('qrFile').onchange=e=>{const f=e.target.files[0];if(f&&f.type.startsWith('image/')){if(qr)URL.revokeObjectURL(qr);qr=URL.createObjectURL(f);editor();}};}else{editor();if(!profile[v]&&!isImageField(v))panel('补填'+fields[v],'<input id="fieldValue" aria-label="'+fields[v]+'">'+btn('使用资料','field-save',v));}}
+ if(a==='field-save'){profile[v]=$('fieldValue').value.trim();$('sheet').close();editor();}
+ if(a==='marker'&&current!=='name'){markers[current]=v;editor();}
+ if(a==='profile'){
+  show('<h1>个人信息</h1><p>'+esc(sourceLabel)+'</p><label>导入 V7 信息资产 JSON<input id="import-profile" type="file" accept=".json,application/json"></label>'
+   +Object.entries(fields).filter(([k])=>k!=='qr'&&!isImageField(k)).map(([k,l])=>'<label>'+l+' <input data-profile="'+k+'" value="'+esc(profile[k])+'"></label>').join('')
+   +btn('保存个人信息','profile-save'));
+  if(savedV7?.cards?.length)$('page').insertAdjacentHTML('beforeend','<h2>已保存数字名片</h2>'+savedV7.cards.map((card,i)=>btn(esc(card.name||'名片'),'use-card',i)).join(''));
+  $('import-profile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text());if(!data.profile||typeof data.profile.name!=='string')throw Error();profile=Object.fromEntries(Object.keys(fields).filter(k=>k!=='qr'&&typeof data.profile[k]==='string').map(k=>[k,data.profile[k]]));sourceLabel='导入的 V7 身份资产';b.click();}catch{$('status').textContent='请选择从 V7 导出的信息资产 JSON。';}};
+ }
+ if(a==='use-card'){
+  const card=savedV7.cards[Number(v)];
+  if(card){profile={...savedV7.profile,...card.fields};for(const item of card.items||[])if(item.field&&typeof item.text==='string')profile[item.field]=item.text;if(assetImage(card.avatar))profile.avatar=card.avatar;sourceLabel='已保存数字名片';editor();}
+ }
+ if(a==='profile-save'){document.querySelectorAll('[data-profile]').forEach(i=>profile[i.dataset.profile]=i.value.trim());try{localStorage.setItem(localKey,JSON.stringify(profile));}catch{}sourceLabel='审查台本地资料';workshop();}
+ if(a==='ai-layout')panel('AI 排版建议 · 本地演示','<label>这张卡要怎么用？<textarea id="ai-request" placeholder="例如：创意市集，突出小红书，微信二维码放背面"></textarea></label>'+btn('查看建议','ai-suggest'));
+ if(a==='ai-suggest'){
+  const request=$('ai-request').value.trim();if(!request){$('ai-request').focus();return;}
+  suggestion=Object.entries(fields).filter(([id,label])=>id!=='qr'&&request.includes(label)&&profile[id]).map(([id])=>id);
+  panel('确认排版建议','<p>'+esc(seededItems(suggestion).map(item=>fields[item.id]).join('、'))+'</p><p>应用会替换正面排版。二维码仍在背面独立处理。</p>'+btn('应用到正面','ai-apply'));
+ }
+ if(a==='ai-apply'){draft.front=seededItems(suggestion);for(const item of draft.front)hidden[item.id]=false;side='front';$('sheet').close();editor();}
+ if(a==='add-content'){adding=!adding;editor();}
+ if(a==='select-card-field'){selectField(v);adding=false;editor();}
+ if(a==='cycle'){const keys=draft[side].filter(x=>!hidden[x.id]).map(x=>x.id);if(!keys.length){adding=true;editor();return;}const i=keys.indexOf(current);selectField(keys[i<0?0:(i+Number(v)+keys.length)%keys.length]);editor();}
+ if(a==='side'){side=v;conflict=[];editor();}
+ if(a==='cell')place(Number(v));
+ if(a==='direction'||a==='span')setFormat(a,v);
+ if(a==='remove'){draft[side]=draft[side].filter(x=>x.id!==current);editor();}
+ if(a==='colors'){pending=palette;palettePanel();track();}
+ if(a==='pick'){pending=Number(v);palettePanel();}
+ if(a==='apply'){palette=pending;$('sheet').close();editor();}
+ if(a==='sticker'){sticker=!sticker;palettePanel();}
+ if(a==='ai-color'){const promptText=[requirements.use,requirements.reference,profile.role,profile.bio].join(' ');pending=/活力|市集|创意|活动/.test(promptText)?2:/科技|技术|商务/.test(promptText)?1:0;palettePanel();$('sheetBody').insertAdjacentHTML('afterbegin','<p>已根据用途与文字推荐配色，可预览后应用。本地规则演示，未扣 AI 点数。</p>');}
+ if(a==='threshold')invite();
+ if(a==='inbox'){endTimer();panel('站内信','<p>需要帮忙定稿？可带上这份草稿继续。</p>'+services());}
+ if(a==='preview'||a==='preview-side'){if(a==='preview-side')side=v;const blocked=!draft.front.length&&!draft.back.length||draft.back.some(x=>x.id==='qr')&&!qr;show('<h1>实体预览与预检</h1><p>'+esc(template)+'</p>'+btn('正面','preview-side','front')+btn('背面','preview-side','back')+grid(true)+(sticker?'<p><span class="sticker" style="--sticker:'+palettes[palette][3]+'">NFC 贴纸颜色示意</span></p>':'')+'<p>'+(blocked?'待修复：请添加内容并补齐已启用的二维码。':'原型规则通过。生产尺寸、码静区和扫描待验证。')+'</p>'+btn('返回编辑','back-edit')+btn('保存草稿','save')+(blocked||practice?'':btn('确认提交示意','submit')));}
+ if(a==='back-edit')editor();
+ if(a==='save'){if(practice){restorePractice();workshop();}else{$('status').textContent='草稿保留在本次审查会话中。';}}
+ if(a==='submit')panel('确认印刷提交', '<p>请确认正背、数量和二维码留白。此处只审查确认动作。</p>'+btn('模拟确认提交','service-confirm'));
+ if(a==='service'){keepNeeds();endTimer();const titles={ai:'AI 抽卡／设计',designer:'联系设计师',skill:'使用 Skill'};panel(titles[v],'<p>用途 '+esc(requirements.use||'待填')+' · 预算 '+esc(requirements.budget||'待填')+' · 纸张 '+esc(requirements.paper||'未选')+'</p><p>'+({ai:'审核需求与额度后生成，选案后可继续编辑，提交前确认用途。',designer:'先确认将提供的资料，再进入接待。企业微信、客服或站内工单待确认。',skill:'先确认能力、权限和费用。托管／安装位置与会员规则待确认。'}[v])+'</p>'+btn('模拟确认需求','service-confirm',v));}
+ if(a==='service-confirm'){$('sheetBody').innerHTML='<p>需求已确认。当前停在服务接入前的模拟状态。</p>'+btn('返回当前页面','dismiss');}
+});
+workshop();
+</script></html>

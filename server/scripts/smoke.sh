@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # 透 TOU 后端冒烟脚本：admin 登录 → 用户验证码登录 → 密码注册/登录（ADR-010）→
-# 创建名片 → 激活拿 token → /api/p/{token} → 公开配置 → 保存设计 → 下单 →
-# mock-pay → admin 审核 → 写卡任务 → 发货回填
-# 用法：bash scripts/smoke.sh [base_url]   （默认 http://localhost:8080）
+# 创建名片 → 激活拿 token → /api/p/{token} → 微信静默登录 / URL Scheme / 微信收卡 →
+# 公开配置 → 保存设计 → 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填
+# 用法：bash scripts/smoke.sh [base_url]   （默认 http://localhost:8080，亦支持 BASE_URL 环境变量）
 # 注意（Windows Git Bash）：
 #   1. curl 内联中文参数会被转码 → 含中文的请求体一律写临时文件 --data-binary
 #   2. Python stdin 默认 GBK → JSON 提取一律读响应落盘文件（UTF-8）
 set -euo pipefail
 
-BASE="${1:-http://localhost:8080}"
+BASE="${1:-${BASE_URL:-http://localhost:8080}}"
 PASS=0
 FAIL=0
 TMP="$(mktemp -d)"
@@ -20,7 +20,7 @@ PHONE="138$(date +%s | tail -c 9)"
 # 断言辅助：检查响应中包含期望片段
 check() {
   local name="$1"; local haystack="$2"; local needle="$3"
-  if echo "$haystack" | grep -q "$needle"; then
+  if echo "$haystack" | grep -qF "$needle"; then
     echo "[PASS] $name"
     PASS=$((PASS+1))
   else
@@ -54,6 +54,17 @@ get() { # url token
   fi
 }
 
+# PUT JSON（body 走文件；响应同时落盘）
+put() { # url token payload_file
+  curl -s -X PUT "$BASE$1" -H "Authorization: Bearer $2" \
+    -H 'Content-Type: application/json' --data-binary @"$3" | tee "$TMP/last.json"
+}
+
+# DELETE（响应落盘）
+del() { # url token
+  curl -s -X DELETE "$BASE$1" -H "Authorization: Bearer $2" | tee "$TMP/last.json"
+}
+
 echo "=== 0. 健康检查 ==="
 for i in $(seq 1 30); do
   if curl -sf "$BASE/api/config/public" > /dev/null 2>&1; then break; fi
@@ -66,32 +77,39 @@ ADMIN_RES=$(post /api/admin/auth/login "" "$TMP/admin.json")
 check "admin 登录" "$ADMIN_RES" '"code":0'
 ADMIN_TOKEN=$(jsonget "['data']['token']")
 
-echo "=== 2. 用户验证码登录（dev 固定 123456，手机号 $PHONE）==="
+echo "=== 2. 认证：短信模拟登录已关闭 + 密码注册/登录（ADR-010）==="
 echo "{\"phone\":\"$PHONE\"}" > "$TMP/sms.json"
 SMS_RES=$(post /api/auth/sms-code "" "$TMP/sms.json")
-check "发送验证码" "$SMS_RES" '"code":0'
+check "短信验证码登录未开放（已移除模拟验证码）" "$SMS_RES" '"code":403'
 echo "{\"phone\":\"$PHONE\",\"code\":\"123456\"}" > "$TMP/login.json"
 LOGIN_RES=$(post /api/auth/login "" "$TMP/login.json")
-check "验证码登录" "$LOGIN_RES" '"code":0'
-USER_TOKEN=$(jsonget "['data']['token']")
+check "123456 验证码登录被拒绝" "$LOGIN_RES" '"code":403'
 
-echo "=== 2.5 密码注册/登录（手机号/邮箱，ADR-010）==="
+REG_PHONE="137$(date +%s | tail -c 9)"
+echo "{\"account\":\"$REG_PHONE\",\"password\":\"pass123456\"}" > "$TMP/regp.json"
+REGP_RES=$(post /api/auth/register "" "$TMP/regp.json")
+check "手机号密码注册（注册即登录）" "$REGP_RES" '"code":0'
+USER_TOKEN=$(jsonget "['data']['token']")
+PWD_RES=$(post /api/auth/login-password "" "$TMP/regp.json")
+check "手机号密码登录" "$PWD_RES" '"code":0'
+
+REG_PHONE_2="136$(date +%s | tail -c 9)"
+echo "{\"account\":\"$REG_PHONE_2\",\"password\":\"pass123456\"}" > "$TMP/regp2.json"
+USER2_REG_RES=$(post /api/auth/register "" "$TMP/regp2.json")
+check "第二用户密码注册（收卡/越权测试）" "$USER2_REG_RES" '"code":0'
+USER2_TOKEN=$(jsonget "['data']['token']")
+USER2_ID=$(jsonget "['data']['user']['user_id']")
+
 REG_EMAIL="smoke$(date +%s)@tou.dev"
 echo "{\"account\":\"$REG_EMAIL\",\"password\":\"pass123456\"}" > "$TMP/reg.json"
 REG_RES=$(post /api/auth/register "" "$TMP/reg.json")
 check "邮箱注册（注册即登录）" "$REG_RES" '"code":0'
 check "注册返回 email 字段" "$REG_RES" "\"email\":\"$REG_EMAIL\""
-PWD_RES=$(post /api/auth/login-password "" "$TMP/reg.json")
-check "邮箱密码登录" "$PWD_RES" '"code":0'
 echo '{"account":"smoke@tou.dev","password":"wrong-pass"}' > "$TMP/bad.json"
 BAD_RES=$(post /api/auth/login-password "" "$TMP/bad.json")
 check "密码错误被拒绝" "$BAD_RES" '"code":400'
 DUP_RES=$(post /api/auth/register "" "$TMP/reg.json")
 check "重复注册被拒绝" "$DUP_RES" '"code":400'
-REG_PHONE="137$(date +%s | tail -c 9)"
-echo "{\"account\":\"$REG_PHONE\",\"password\":\"pass123456\"}" > "$TMP/regp.json"
-REGP_RES=$(post /api/auth/register "" "$TMP/regp.json")
-check "手机号密码注册" "$REGP_RES" '"code":0'
 
 echo "=== 3. 创建名片 ==="
 cat > "$TMP/profile.json" <<'EOF'
@@ -149,6 +167,114 @@ BIG_RES=$(curl -s -X POST "$BASE/api/media/uploads" -H "Authorization: Bearer $U
   -F "file=@$TMP/big.mp4" -F "type=video")
 check "21MB 视频被 400 拒绝" "$BIG_RES" '"code":400'
 
+echo "=== 3.8 碰头 V7：用户资产 / 多名片切换 / 唯一主页 / 名片夹 ==="
+ME_RES=$(get /api/users/me "$USER_TOKEN")
+check "users/me 返回 public_token 与 theme_code" "$ME_RES" '"public_token"'
+USER_HOME_TOKEN=$(jsonget "['data']['public_token']")
+THEME_SET_RES=$(echo '{"code":"glass-night"}' > "$TMP/theme.json"; put /api/users/me/theme "$USER_TOKEN" "$TMP/theme.json")
+check "按 code 切换主题 glass-night" "$THEME_SET_RES" '"code":0'
+ME_THEME_RES=$(get /api/users/me "$USER_TOKEN")
+check "users/me 返回 theme_code=glass-night" "$ME_THEME_RES" '"theme_code":"glass-night"'
+HOME_RES=$(get /api/users/me/homepage "$USER_TOKEN")
+check "homepage 返回唯一主页路径" "$HOME_RES" "\"path\":\"/u/$USER_HOME_TOKEN\""
+check "homepage 返回完整 url" "$HOME_RES" "\"/u/$USER_HOME_TOKEN\""
+
+ASSETS_INIT_RES=$(get /api/users/me/assets "$USER_TOKEN")
+check "资产为空时按最近名片初始化 name" "$ASSETS_INIT_RES" '"name":"张三"'
+cat > "$TMP/assets.json" <<'EOF'
+{"name":"张三","role":"资深产品经理","org":"碰头科技","website":"https://tou.example.com"}
+EOF
+ASSETS_PUT_RES=$(put /api/users/me/assets "$USER_TOKEN" "$TMP/assets.json")
+check "保存公共信息资产" "$ASSETS_PUT_RES" '"code":0'
+ASSETS_BAD_RES=$(echo '{"role":"缺姓名"}' > "$TMP/assets_bad.json"; put /api/users/me/assets "$USER_TOKEN" "$TMP/assets_bad.json")
+check "资产缺 name 被 400 拒绝" "$ASSETS_BAD_RES" '"code":400'
+
+cat > "$TMP/profile_v7.json" <<'EOF'
+{"orientation":"landscape","layout_mode":"free","layout_preset":"asymmetric",
+ "theme_key":"spectrum","show_prefixes":true,
+ "surface_config":{"style":"frosted","strength":65,"color":"#245778"},
+ "avatar_config":{"visible":true,"position":"br"},
+ "layout_items":[{"id":"name","field":"name","x":10,"y":20,"size":32,"hidden":false},
+                 {"id":"role","field":"role","x":10,"y":40,"size":16,"hidden":false}],
+ "share_fields":["name","role","phone"],
+ "back_art":{"type":"portfolio","media_url":"/uploads/demo/work.png","title":"作品集"}}
+EOF
+P2_RES=$(post /api/profiles "$USER_TOKEN" "$TMP/profile_v7.json")
+check "从信息资产初始化第二张名片" "$P2_RES" '"title":"资深产品经理"'
+check "第二张名片默认非当前" "$P2_RES" '"is_active":false'
+PROFILE_ID_2=$(jsonget "['data']['profile_id']")
+LIST_RES=$(get /api/profiles "$USER_TOKEN")
+LIST_COUNT=$(python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(len(d['data']))" "$TMP/last.json" 2>/dev/null || echo 0)
+check "多名片列表共 2 张" "$LIST_COUNT" "2"
+
+check "非法 orientation 被 400 拒绝" "$(echo '{"orientation":"diagonal"}' > "$TMP/bad_ori.json"; put "/api/profiles/$PROFILE_ID_2" "$USER_TOKEN" "$TMP/bad_ori.json")" '"code":400'
+check "layout_items.size 越界被 400 拒绝" "$(echo '{"layout_items":[{"id":"name","x":10,"y":20,"size":50}]}' > "$TMP/bad_item.json"; put "/api/profiles/$PROFILE_ID_2" "$USER_TOKEN" "$TMP/bad_item.json")" '"code":400'
+check "surface_config.strength 越界被 400 拒绝" "$(echo '{"surface_config":{"style":"frosted","strength":120}}' > "$TMP/bad_surface.json"; put "/api/profiles/$PROFILE_ID_2" "$USER_TOKEN" "$TMP/bad_surface.json")" '"code":400'
+
+ACT2_RES=$(post "/api/profiles/$PROFILE_ID_2/activate" "$USER_TOKEN")
+check "切换第二张名片为当前" "$ACT2_RES" '"is_active":true'
+HP_P_RES=$(get "/api/p/$USER_HOME_TOKEN")
+check "用户主页 token 解析到第二张名片" "$HP_P_RES" '"title":"资深产品经理"'
+check "用户主页下发 orientation/layoutMode/themeKey" "$HP_P_RES" '"layoutMode":"free"'
+check "用户主页下发 ownerUserToken" "$HP_P_RES" "\"ownerUserToken\":\"$USER_HOME_TOKEN\""
+check "用户主页 themeToken=glass-night" "$HP_P_RES" '"name":"glass-night"'
+if echo "$HP_P_RES" | grep -q '"company"'; then
+  echo "[FAIL] share_fields 白名单外字段未下发"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] share_fields 白名单外字段未下发"; PASS=$((PASS+1))
+fi
+
+THEMES_RES=$(get /api/themes "$USER_TOKEN")
+check "启用主题包含 glass-day" "$THEMES_RES" '"code":"glass-day"'
+if echo "$THEMES_RES" | grep -q '"code":"business"'; then
+  echo "[FAIL] 旧主题 business 已停用"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] 旧主题 business 已停用"; PASS=$((PASS+1))
+fi
+
+# 用户 2 收卡到名片夹（幂等保存 + 越权删除保护）
+echo "{\"token\":\"$USER_HOME_TOKEN\"}" > "$TMP/save_card.json"
+SAVE1_RES=$(post /api/holder/received "$USER2_TOKEN" "$TMP/save_card.json")
+check "保存名片到名片夹" "$SAVE1_RES" '"code":0'
+SAVED_ID=$(jsonget "['data']['id']")
+SAVE2_RES=$(post /api/holder/received "$USER2_TOKEN" "$TMP/save_card.json")
+check "重复保存幂等返回同一 id" "$SAVE2_RES" "\"id\":$SAVED_ID"
+RECV_LIST=$(get /api/holder/received "$USER2_TOKEN")
+RECV_COUNT=$(python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(len(d['data']))" "$TMP/last.json" 2>/dev/null || echo 0)
+check "名片夹列表共 1 张" "$RECV_COUNT" "1"
+check "他人不能删除我的名片" "$(del "/api/profiles/$PROFILE_ID" "$USER2_TOKEN")" '"code":404'
+DEL_SAVED_RES=$(del "/api/holder/received/$SAVED_ID" "$USER2_TOKEN")
+check "删除名片夹收到名片" "$DEL_SAVED_RES" '"code":0'
+RECV_EMPTY=$(get /api/holder/received "$USER2_TOKEN")
+check "名片夹已清空" "$RECV_EMPTY" '"data":[]'
+
+echo "=== 3.9 NFC 碰卡收卡链路：微信 code 校验 → URL Scheme → 保存名片夹 ==="
+check "微信登录空 code 被 400 拒绝" "$(echo '{"code":""}' > "$TMP/wx_empty.json"; post /api/auth/wechat "" "$TMP/wx_empty.json")" '"code":400'
+echo "{\"code\":\"invalid-code-$(date +%s)\"}" > "$TMP/wx_bad.json"
+check "微信登录非法 code 被 400 拒绝（真实微信校验）" "$(post /api/auth/wechat "" "$TMP/wx_bad.json")" '"code":400'
+
+SCHEME_RES=$(post "/api/p/$USER_HOME_TOKEN/scheme" "")
+check "生成小程序收卡页 URL Scheme" "$SCHEME_RES" '"code":0'
+check "Scheme 非模拟标识" "$SCHEME_RES" '"mock":false'
+check "Scheme path 指向收卡页" "$SCHEME_RES" '"path":"/pages/receive/index"'
+check "Scheme query 携带原 token" "$SCHEME_RES" "\"query\":\"token=$USER_HOME_TOKEN\""
+check "不存在名片生成 Scheme 返回 404" "$(post /api/p/not_exist_token/scheme "")" '"code":404'
+
+echo "{\"token\":\"$USER_HOME_TOKEN\"}" > "$TMP/wx_save.json"
+WX_SAVE_RES=$(post /api/holder/received "$USER2_TOKEN" "$TMP/wx_save.json")
+check "保存他人名片到名片夹" "$WX_SAVE_RES" '"code":0'
+check "名片夹归属当前登录用户" "$WX_SAVE_RES" "\"owner_user_id\":$USER2_ID"
+WX_RECV_RES=$(get /api/holder/received "$USER2_TOKEN")
+check "名片夹列表包含所存名片" "$WX_RECV_RES" "\"source_token\":\"$USER_HOME_TOKEN\""
+
+# 删除当前第二张名片 → 自动回退第一张为当前；且不影响后续下单绑卡
+DEL_P2_RES=$(del "/api/profiles/$PROFILE_ID_2" "$USER_TOKEN")
+check "删除第二张名片" "$DEL_P2_RES" '"code":0'
+MINE_AFTER_DEL=$(get /api/profiles/mine "$USER_TOKEN")
+check "删除当前名片后自动回退第一张" "$MINE_AFTER_DEL" "\"profile_id\":$PROFILE_ID"
+HP_BACK_RES=$(get "/api/p/$USER_HOME_TOKEN")
+check "用户主页缓存失效并回退第一张名片" "$HP_BACK_RES" '"title":"产品经理"'
+
 echo "=== 4. 保存设计 + 自动预检 ==="
 cat > "$TMP/design.json" <<'EOF'
 {"template_id":1,
@@ -164,6 +290,98 @@ DESIGN_ID=$(jsonget "['data']['design_id']")
 echo '{"artwork":{"front":{"layers":[]},"back":{"layers":[]}}}' > "$TMP/precheck.json"
 PRECHECK_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/precheck.json")
 check "自动预检返回检查项" "$PRECHECK_RES" '"level"'
+
+echo "=== 4.5 碰头 V7：打印网格预检与快照透传 ==="
+cat > "$TMP/grid_ok.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait","palette":0,"show_nfc_sticker":false,
+ "requirements":{"use":"活动现场交换","budget":"300元以内","paper":"细纹","reference":"简约"},
+ "front":[
+   {"id":"name","cells":[0,1,2,3],"w":4,"h":1,"direction":"horizontal","size":16,"marker":"plain","text":"林岚蓝","hidden":false},
+   {"id":"role","cells":[4,5,6,7],"w":4,"h":1,"direction":"horizontal","size":12,"marker":"plain","text":"活动策划","hidden":false}],
+ "back":[
+   {"id":"qr","cells":[22,23,26,27,30,31,34,35],"w":2,"h":4,"direction":"horizontal","text":"https://example.com/qr"}]}}
+EOF
+GRID_OK_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_ok.json")
+check "合法竖版网格预检通过" "$GRID_OK_RES" '"网格排版预检通过"'
+if echo "$GRID_OK_RES" | grep -q '"level":"error"'; then
+  echo "[FAIL] 合法竖版网格不应有 error"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] 合法竖版网格无 error"; PASS=$((PASS+1))
+fi
+
+echo '{"artwork":{"kind":"grid","orientation":"portrait","front":[],"back":[]}}' > "$TMP/grid_empty.json"
+check "网格正反面均为空被拦截" "$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_empty.json")" '请至少添加一项名片内容'
+
+cat > "$TMP/grid_overlap.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait",
+ "front":[
+   {"id":"name","cells":[0,1,2,3],"w":4,"h":1,"direction":"horizontal","size":16,"text":"林岚蓝"},
+   {"id":"role","cells":[2,3,4,5],"w":4,"h":1,"direction":"horizontal","size":12,"text":"活动策划"}],
+ "back":[]}}
+EOF
+GRID_OV_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_overlap.json")
+check "网格占格冲突被拦截" "$GRID_OV_RES" '"level":"error"'
+check "网格占格冲突提示" "$GRID_OV_RES" '占格冲突'
+
+cat > "$TMP/grid_qr_missing.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait",
+ "front":[{"id":"name","cells":[0,1,2,3],"w":4,"h":1,"direction":"horizontal","size":16,"text":"林岚蓝"}],
+ "back":[{"id":"qr","cells":[22,23,26,27,30,31,34,35],"w":2,"h":4,"direction":"horizontal","text":""}]}}
+EOF
+check "背面二维码缺图/内容被拦截" "$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_qr_missing.json")" '请上传微信二维码或移除码区'
+
+cat > "$TMP/grid_reserved.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait",
+ "front":[{"id":"name","cells":[0,1,2,3],"w":4,"h":1,"direction":"horizontal","size":16,"text":"林岚蓝"}],
+ "back":[{"id":"bio","cells":[20,21,22,23],"w":4,"h":1,"direction":"horizontal","size":12,"text":"占用预留区"}]}}
+EOF
+check "非二维码字段占用卡背预留区被拦截" "$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_reserved.json")" '占用了卡背微信码预留区'
+
+cat > "$TMP/grid_bounds.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait",
+ "front":[{"id":"name","cells":[38,39,40,41],"w":4,"h":1,"direction":"horizontal","size":16,"text":"林岚蓝"}],
+ "back":[]}}
+EOF
+GRID_B_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_bounds.json")
+check "网格字段越界被拦截" "$GRID_B_RES" '"level":"error"'
+check "网格字段越界提示" "$GRID_B_RES" '字段越界'
+
+cat > "$TMP/grid_warn.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"portrait",
+ "front":[{"id":"role","cells":[0,1,2,3],"w":4,"h":1,"direction":"horizontal","size":8,"text":"活动策划"}],
+ "back":[]}}
+EOF
+GRID_W_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_warn.json")
+check "非姓名字号 <10px 返回 warning" "$GRID_W_RES" '"level":"warning"'
+check "小字号网格仍返回通过项" "$GRID_W_RES" '"网格排版预检通过"'
+
+cat > "$TMP/grid_landscape.json" <<'EOF'
+{"artwork":{"kind":"grid","orientation":"landscape","palette":2,"show_nfc_sticker":true,
+ "requirements":{"use":"行业峰会","budget":"500元以内","paper":"哑光","reference":"横版"},
+ "front":[{"id":"name","cells":[0,1,2,3,4,5,6,7,8,9],"w":10,"h":1,"direction":"horizontal","size":18,"marker":"plain","text":"林岚蓝","hidden":false}],
+ "back":[{"id":"qr","cells":[21,22,23,24,31,32,33,34],"w":4,"h":2,"direction":"horizontal","text":"https://example.com/qr"}]}}
+EOF
+GRID_LS_RES=$(post /api/designs/precheck "$USER_TOKEN" "$TMP/grid_landscape.json")
+check "合法横版网格预检通过" "$GRID_LS_RES" '"网格排版预检通过"'
+if echo "$GRID_LS_RES" | grep -q '"level":"error"'; then
+  echo "[FAIL] 合法横版网格不应有 error"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] 合法横版网格无 error"; PASS=$((PASS+1))
+fi
+
+echo '{"template_id":1,"artwork":{"kind":"grid","orientation":"landscape","palette":2,"show_nfc_sticker":true,"requirements":{"use":"行业峰会","budget":"500元以内","paper":"哑光","reference":"横版"},"front":[{"id":"name","cells":[0,1,2,3,4,5,6,7,8,9],"w":10,"h":1,"direction":"horizontal","size":18,"marker":"plain","text":"林岚蓝","hidden":false}],"back":[{"id":"qr","cells":[21,22,23,24,31,32,33,34],"w":4,"h":2,"direction":"horizontal","text":"https://example.com/qr"}]}}' > "$TMP/grid_design.json"
+GRID_SAVE_RES=$(post /api/designs "$USER_TOKEN" "$TMP/grid_design.json")
+check "保存横版网格设计稿" "$GRID_SAVE_RES" '"code":0'
+check "保存设计稿同步返回预检通过" "$GRID_SAVE_RES" '"precheck":[{"level":"ok","item":"grid","message":"网格排版预检通过"}]'
+GRID_DESIGN_ID=$(jsonget "['data']['design_id']")
+cat > "$TMP/grid_order.json" <<EOF
+{"design_id":$GRID_DESIGN_ID,"sku":"standard","qty":1,
+ "shipping_address":{"receiver":"林岚蓝","phone":"$PHONE","region":"上海市 浦东新区","detail":"碰头大厦 1 层"}}
+EOF
+GRID_ORDER_RES=$(post /api/orders "$USER_TOKEN" "$TMP/grid_order.json")
+check "网格设计稿下单成功" "$GRID_ORDER_RES" '"code":0'
+check "订单快照冻结 orientation=landscape" "$GRID_ORDER_RES" '"orientation":"landscape"'
+check "订单快照冻结制卡需求" "$GRID_ORDER_RES" '"行业峰会"'
 
 echo "=== 5. 下单 + 模拟支付 ==="
 cat > "$TMP/order.json" <<EOF
@@ -224,6 +442,27 @@ SHIP_RES=$(post "/api/admin/orders/$ORDER_ID/ship" "$ADMIN_TOKEN" "$TMP/ship.jso
 check "发货回填" "$SHIP_RES" '"fulfillment_status":"已发货"'
 AUDITS_RES=$(get /api/admin/audits "$ADMIN_TOKEN")
 check "审计日志" "$AUDITS_RES" '"order.ship"'
+
+echo "=== 9. 我的模板（V9 card_template）==="
+cat > "$TMP/tpl.json" <<'EOF'
+{"name":"烟雾测试模板","layout_preset":"asymmetric","layout_mode":"free","theme_key":"spectrum",
+ "surface_config":{"style":"frosted","strength":65,"color":"#245778"},
+ "avatar_config":{"visible":true,"position":"br"},
+ "layout_items":[{"id":"name","field":"name","x":10,"y":20,"w":80,"size":32,"hidden":false},
+                 {"id":"role","field":"role","x":10,"y":40,"w":80,"size":16,"hidden":false}],
+ "show_prefixes":true}
+EOF
+TPL_SAVE_RES=$(post /api/card-templates "$USER_TOKEN" "$TMP/tpl.json")
+check "保存模板" "$TPL_SAVE_RES" '"name":"烟雾测试模板"'
+TPL_ID=$(jsonget "['data']['id']")
+check "模板空名称被 400 拒绝" "$(echo '{"name":"  ","layout_items":[]}' > "$TMP/tpl_bad.json"; post /api/card-templates "$USER_TOKEN" "$TMP/tpl_bad.json")" '"code":400'
+TPL_LIST_RES=$(get /api/card-templates "$USER_TOKEN")
+TPL_COUNT=$(python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(len(d['data']))" "$TMP/last.json" 2>/dev/null || echo 0)
+check "列表查询共 1 个模板" "$TPL_COUNT" "1"
+check "列表查询返回已存模板 id" "$TPL_LIST_RES" "\"id\":\"$TPL_ID\""
+check "他人不能删除我的模板" "$(del "/api/card-templates/$TPL_ID" "$USER2_TOKEN")" '"code":404'
+TPL_DEL_RES=$(del "/api/card-templates/$TPL_ID" "$USER_TOKEN")
+check "删除模板" "$TPL_DEL_RES" '"code":0'
 
 echo ""
 echo "==================================="

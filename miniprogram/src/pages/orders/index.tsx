@@ -1,9 +1,10 @@
-// 订单 tab：订单列表（状态标签 + 金额 + 时间），分页契约 {list,total,page,size}
+// 我的订单（普通页面，从「我的」进入）：订单列表（状态标签 + 金额 + 时间），分页契约 {list,total,page,size}
 import { View, Text, Button } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { useState } from 'react'
 import { getOrders } from '@/api/order'
 import { Order } from '@/api/types'
+import ArtworkThumb from '@/components/ArtworkThumb'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
 import { skuName } from '@/config/skus'
@@ -35,7 +36,7 @@ export default function OrdersPage() {
         {loaded && orders.length === 0 && (
           <View className='card orders-page__empty'>
             <Text className='text-title'>暂无订单</Text>
-            <Text className='text-secondary'>去透卡工坊设计你的专属透卡吧</Text>
+            <Text className='text-secondary'>去名片工坊设计你的专属碰头卡吧</Text>
             <Button className='btn btn--primary' onClick={goWorkshop}>
               去逛逛
             </Button>
@@ -49,12 +50,7 @@ export default function OrdersPage() {
               <StatusTag text={orderStatusText(o)} cls={orderStatusClass(o)} />
             </View>
             <View className='order-item__body'>
-              <View
-                className='order-item__thumb'
-                style={{ background: o.design_snapshot?.artwork?.front?.bgColor || '#1B2A4A' }}
-              >
-                <Text className='order-item__thumb-text'>透</Text>
-              </View>
+              <ArtworkThumb artwork={o.design_snapshot?.artwork} className='order-item__thumb' />
               <View className='order-item__meta'>
                 <Text className='order-item__sku'>{skuName(o.sku)}</Text>
                 <Text className='text-secondary'>

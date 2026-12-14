@@ -22,6 +22,7 @@ export function buildVCard(profile: Profile): string {
     if (c.visibility === 'private') continue // 私密字段不进入 vCard
     if (c.type === 'phone') lines.push(`TEL;TYPE=CELL:${esc(c.value)}`)
     else if (c.type === 'email') lines.push(`EMAIL:${esc(c.value)}`)
+    else if (c.type === 'wechat') lines.push(`X-WECHAT:${esc(c.value)}`)
     else if (c.type === 'address') lines.push(`ADR:;;${esc(c.value)};;;;`)
     else lines.push(`NOTE:${TYPE_LABEL[c.type] ?? c.type}:${esc(c.value)}`)
   }

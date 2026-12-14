@@ -1,3 +1,3 @@
 export default definePageConfig({
-  navigationBarTitleText: '编辑资料',
+  navigationBarTitleText: '我的信息资产',
 })

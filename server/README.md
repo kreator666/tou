@@ -1,6 +1,6 @@
 # 透 TOU 后端服务（server/）
 
-电子名片 × NFC 透卡产品的后端 API：Spring Boot 3 单体、按模块分包（account / profile / media / card / design / order / theme / config / audit / admin / common），MyBatis-Plus + PostgreSQL + Flyway + Redis（可选降级）+ JWT 双体系认证。
+碰头（原透 TOU）电子名片 × NFC 透卡产品的后端 API：Spring Boot 3 单体、按模块分包（account / profile / holder / template / media / card / design / order / theme / config / audit / admin / common），MyBatis-Plus + PostgreSQL + Flyway + Redis（可选降级）+ JWT 双体系认证。
 
 ## 启动方式
 
@@ -20,24 +20,40 @@ java -jar target/tou-server.jar
 #    端口冲突时：
 DB_URL="jdbc:postgresql://localhost:55432/tou" java -jar target/tou-server.jar
 
-# 4. 冒烟（应用启动后另开终端）
-bash scripts/smoke.sh
+# 4. 冒烟（应用启动后另开终端，支持传 base_url 或 BASE_URL 环境变量）
+bash scripts/smoke.sh http://127.0.0.1:8080
 ```
 
 配置默认值均在 `src/main/resources/application.yml`，可用环境变量覆盖：
-`SERVER_PORT` / `DB_URL` / `DB_USER` / `DB_PASSWORD` / `REDIS_HOST` / `REDIS_PORT` / `JWT_SECRET` / `JWT_TTL` / `H5_BASE_URL` / `UPLOAD_DIR`。
+`SERVER_PORT` / `DB_URL` / `DB_USER` / `DB_PASSWORD` / `REDIS_HOST` / `REDIS_PORT` / `JWT_SECRET` / `JWT_TTL` / `H5_BASE_URL` / `UPLOAD_DIR` / `WECHAT_MINIAPP_APPID` / `WECHAT_MINIAPP_SECRET` / `WECHAT_MINIAPP_ENV` / `WECHAT_MINIAPP_MOCK`。
 
 说明：
-- Redis 连接失败不影响启动与运行：缓存/频控全部 try/catch 降级为直查数据库（`common/redis/RedisHelper`）。
+- Redis 连接失败不影响启动与运行：缓存/频控全部 try/catch 降级为直查数据库（`common/redis/RedisHelper`）；微信 `access_token` 在 Redis 不可用时自动使用进程内内存缓存兜底。
 - 首次启动自动执行 Flyway 迁移建表 + 种子数据（主题 2 条 / 模板 8 条 / sys_config 全键），并创建管理员账号。
+- Windows 下若 8080 已有进程以 `java -jar target/tou-server.jar` 运行，jar 文件被占用会导致 `repackage` 重命名失败；请在隔离目录打包或改用其他构建目录验证，勿直接终止正在使用的服务。
+
+### 微信小程序配置与认证安全
+
+NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{token}/scheme` 生成 URL Scheme → 拉起微信直达小程序 `/pages/receive/index` → `Taro.login()` 拿 code 调 `POST /api/auth/wechat` 静默换取 JWT → 一键保存到名片夹。
+
+| 配置项 | 环境变量 | 默认值 | 说明 |
+|---|---|---|---|
+| `wechat.miniapp.appid` | `WECHAT_MINIAPP_APPID` | 空 | 小程序 AppID |
+| `wechat.miniapp.secret` | `WECHAT_MINIAPP_SECRET` | 空 | 小程序 AppSecret（仅服务端持有，不落库不入仓） |
+| `wechat.miniapp.env-version` | `WECHAT_MINIAPP_ENV` | `release` | 生成 Scheme 打开的小程序版本（`release` / `trial` / `develop`） |
+| `auth.password-register-enabled` | `AUTH_PASSWORD_REGISTER_ENABLED` | `true` | 是否开放密码注册；生产未接邮箱/短信二次验证前建议置 `false` |
+
+- **已移除模拟登录**：短信验证码登录（原 dev 固定 `123456`）与 Mock 微信 openid 模拟均已从代码中移除；`/api/auth/wechat` 始终调用微信官方 `jscode2session`，`/api/auth/sms-code` 与 `/api/auth/login` 返回 `403` 待真实短信服务商接入。
+- **本地密钥文件（推荐）**：复制 `application-local.yml.example` 为 `server/application-local.yml`（已在 `.gitignore` 忽略）填入真实值，启动时加 `SPRING_PROFILES_ACTIVE=local java -jar target/tou-server.jar` 即可加载，避免密钥入仓。
+- **个人主体无 Scheme 权限（85407/48001）**：微信仅对非个人主体开放 `generatescheme`。当微信返回无权限时，`/api/p/{token}/scheme` 降级返回 `{mock:false, scheme:"", no_scheme_permission:true, path, query, env_version}`，H5 展示前往小程序的引导抽屉而非报错。
 
 ## 种子账号
 
 | 体系 | 账号 | 说明 |
 |---|---|---|
-| 后台管理员 | `admin` / `admin123` | BCrypt 存储，`POST /api/admin/auth/login` |
-| C 端用户 | 任意手机号 + 验证码 `123456` | dev 环境固定验证码，响应中返回 `devCode` 提示 |
-| C 端密码账号 | 手机号或邮箱 + 密码（8-64 位） | ADR-010 `POST /api/auth/register` 注册即登录；注册无二次验证（生产接短信/邮箱验证 TODO） |
+| 后台管理员 | `admin` / `admin123` | BCrypt 存储，`POST /api/admin/auth/login`（生产请修改默认密码） |
+| C 端微信用户 | 小程序内 `Taro.login()` | `POST /api/auth/wechat` 静默登录/自动注册 |
+| C 端密码账号 | 手机号或邮箱 + 密码（8-64 位） | ADR-010 `POST /api/auth/register`（受 `AUTH_PASSWORD_REGISTER_ENABLED` 控制） |
 
 ## 接口清单
 
@@ -52,17 +68,29 @@ bash scripts/smoke.sh
 | POST | `/api/auth/login` | 验证码登录 → `{token, user}`（匿名，自动注册） |
 | POST | `/api/auth/register` | 手机号/邮箱 + 密码注册（8-64 位，注册即登录）→ `{token, user}`（匿名，ADR-010） |
 | POST | `/api/auth/login-password` | 手机号/邮箱 + 密码登录 → `{token, user}`（匿名；未设密码的验证码账号同样报「账号或密码错误」） |
-| POST | `/api/auth/wechat` | 微信登录（501 占位 TODO，绑定一并接） |
-| GET | `/api/users/me` | 当前用户信息 |
-| PUT | `/api/users/me/theme` | 同步主题偏好 `{themeId}` |
-| POST | `/api/profiles` | 创建名片（首个自动设主名片；ADR-008 创建即生成 public_token） |
-| GET | `/api/profiles/mine` | 我的名片（含 public_token；无则 data=null） |
-| PUT | `/api/profiles/{id}` | 编辑名片（visibility 字段级 JSON；dynamic_config 动态展示区，见下） |
-| GET | `/api/themes` | 启用主题列表 |
+| POST | `/api/auth/wechat` | 微信小程序静默登录 `{code}`（匿名）：jscode2session 换 openid/unionid（未配置密钥走确定性 mock），按 `wechat_openid` → `wechat_unionid` 查找或自动注册 C 端用户，`BANNED` 返回 403 → `{token, user}`（与 `/api/auth/login` 一致） |
+| GET | `/api/users/me` | 当前用户信息（含 `theme_code`、`public_token`） |
+| GET | `/api/users/me/assets` | 读取公共信息资产 `{name,role,org,bio,phone,wechat,email,douyin,red,website,avatar,brand_logo}`；为空时用最近一张名片字段初始化返回 |
+| PUT | `/api/users/me/assets` | 保存公共信息资产（`name` 必填，其余字符串限长；保存后失效用户主页缓存） |
+| GET | `/api/users/me/homepage` | 用户唯一公开主页 → `{public_token, path:"/u/{token}", url:"{h5_base_url}/u/{token}"}` |
+| PUT | `/api/users/me/theme` | 同步主题偏好：兼容数值 `{themeId}` 或字符串 `{themeId:"glass-night"}` / `{code:"glass-night"}` |
+| GET | `/api/profiles` | 当前用户全部名片列表（`is_active` 优先，其次 `updated_at` 倒序） |
+| POST | `/api/profiles` | 创建名片（支持从信息资产初始化；首张自动 `is_active=true`；创建即生成 public_token） |
+| GET | `/api/profiles/mine` | 当前使用名片（优先 `is_active`，无则最新；无则 data=null） |
+| PUT | `/api/profiles/{id}` | 编辑名片：基础字段 + `visibility` / `dynamic_config` + V7 版式字段（见下） |
+| POST | `/api/profiles/{id}/activate` | 设为当前使用名片（事务内将其他名片 `is_active=false`） |
+| DELETE | `/api/profiles/{id}` | 删除名片（仅本人；允许删到 0 张；删除当前名片时自动将最近更新的剩余名片设为当前；已绑定实体卡的名片禁止删除） |
+| GET | `/api/holder/received` | 名片夹：我收到的名片列表（按 `created_at` 倒序，含 `snapshot`） |
+| POST | `/api/holder/received` | 名片夹：保存名片 `{token}`（复用公开解析与过滤，重复保存幂等更新快照） |
+| DELETE | `/api/holder/received/{id}` | 名片夹：移除收到的名片（仅本人可删） |
+| GET | `/api/card-templates` | 我的模板：当前用户自存排版模板列表（按 `created_at` 倒序，`id` 为字符串，JSONB 字段还原为对象） |
+| POST | `/api/card-templates` | 我的模板：保存模板 `{name, layout_preset?, layout_mode?, theme_key?, orientation?, surface_config?, layout_items, avatar_config?, show_prefixes?, kind?, id?}`（`name` 非空且 ≤64 字符，`layout_items` 数组元素复用名片版式校验；无 `id` 新增，带本人 `id` 覆盖更新）→ 完整模板对象 |
+| DELETE | `/api/card-templates/{id}` | 我的模板：删除模板（仅本人可删，他人模板返回 404） |
+| GET | `/api/themes` | 启用主题列表（V8 起为 Atmospheric Glass 四主题 `glass-day` / `glass-night` / `member-day` / `member-night`） |
 | GET | `/api/templates?category=` | 模板列表（分类筛选） |
 | POST | `/api/media/uploads` | 上传（multipart）；图片存 `data/uploads/` 返回 URL；视频（ADR-006 修订）：`video_enabled=true` 时允许动态区背景短视频（mp4/mov/webm、≤20MB），否则 501 |
-| POST | `/api/designs` | 保存设计稿 artwork JSON |
-| POST | `/api/designs/precheck` | 自动预检（最小字号/安全区越界/图层缺失/二维码）→ `[{level,item,message}]` |
+| POST | `/api/designs` | 保存设计稿 artwork JSON（V7 `kind:"grid"` 网格或旧 `kind:"free"` mm 自由图层，原样存储并返回 `design_id` 与 `precheck`） |
+| POST | `/api/designs/precheck` | 自动预检：网格模式校验空稿/占格越界与匹配/同面重叠/横竖排上限/卡背二维码固定预留区与内容/非姓名字号 <10px warning；自由模式校验最小字号/安全区越界/图层缺失/二维码 → `[{level,item,message}]` |
 | POST | `/api/orders` | 下单（服务端按 sys_config 计价 + 设计快照冻结，ADR-005） |
 | GET | `/api/orders?page=&size=` | 当前用户订单分页 |
 | GET | `/api/orders/{id}` | 订单详情 |
@@ -78,8 +106,9 @@ bash scripts/smoke.sh
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/p/{token}` | 名片公开数据 `{profile:{displayName,title,company,bio,avatar,contacts}, themeToken, animConfig, dynamicConfig, cardStatus}`；ADR-008 双解析：先查卡 token（按卡状态 ACTIVE/LOST/INACTIVE），未命中查 profile token（按 ACTIVE 语义）；private 字段不下发；dynamicConfig 无配置为 null；Redis 缓存 60s（卡/名片分 key） |
+| GET | `/api/p/{token}` | 名片公开数据：三级解析 ① `physical_card.public_token`（按卡状态 ACTIVE/LOST/INACTIVE）→ ② `sys_user.public_token`（查 `is_active` 名片，无 active 取最新，无名片 404）→ ③ `profile.public_token`（旧链接兼容）；`visibility=private` + `share_fields` 白名单双重过滤（空数组回退 `["name","role"]`）；返回 `{profile, themeToken, animConfig, dynamicConfig, cardStatus, orientation, layoutMode, layoutPreset, themeKey, surfaceConfig, layoutItems, avatarConfig, showPrefixes, backArt, ownerUserToken, shareFields}`；Redis 缓存 60s（`tou:p:card:` / `tou:p:user:` / `tou:p:profile:` 分 key，编辑/切换/更新资产时主动失效） |
 | POST | `/api/p/{token}/events` | 触碰埋点 `{action}` → visitor_event（IP 频控） |
+| POST | `/api/p/{token}/scheme` | 生成小程序收卡页 URL Scheme（先校验名片可访问，同 IP+token 60s 限 20 次）→ `{mock, scheme, path:"/pages/receive/index", query:"token=<token>", env_version}`；mock 返回 `scheme:"", env_version:"develop"`，真接口调 `stable_token`（Redis `tou:wx:access_token` 缓存提前 5 分钟过期 + 内存兜底）+ `generatescheme`（30 天有效），失败返回 502 |
 | GET | `/api/config/public` | `{cardUnitPrice, freight, aiFreeQuota, videoEnabled, productionDays}`（全部读 sys_config） |
 | GET | `/c/{token}` | NFC 落地页分流：302 → `{h5_base_url}/c/{token}`（UA 细分留 TODO） |
 
@@ -113,41 +142,48 @@ bash scripts/smoke.sh
 server/
 ├── pom.xml                          # Spring Boot 3.3 / Java 17 / MyBatis-Plus / Flyway / jjwt
 ├── docker-compose.dev.yml           # 开发机 5432 端口冲突时的端口覆盖（不动 deploy 原文件）
-├── scripts/smoke.sh                 # 端到端冒烟脚本（42 项断言）
+├── scripts/smoke.sh                 # 端到端冒烟脚本（含多名片/资产/名片夹/微信登录与收卡 Scheme/我的模板/V7 落地页断言）
 ├── data/uploads/                    # 上传文件本地存储（M1；OSS 留 TODO）
 └── src/main/
     ├── java/com/tou/server/
     │   ├── TouServerApplication.java
-    │   ├── common/                  # 信封 R / 分页 / 异常 / public_token 生成 / JWT / Security / Redis 兜底 / JSONB 处理器
-    │   ├── account/                 # 用户、认证（短信+JWT）、管理员种子、主题偏好
-    │   ├── profile/                 # 名片（字段级可见性）
+    │   ├── common/                  # 信封 R / 分页 / 异常 / public_token 生成 / JWT / Security / Redis 兜底 / JSONB 处理器 / wechat 客户端与配置
+    │   ├── account/                 # 用户、认证（短信+密码+微信静默登录+JWT）、信息资产、唯一主页、主题偏好
+    │   ├── profile/                 # 多名片 CRUD、当前名片切换、V7 版式与字段校验（ProfileSchema）
+    │   ├── holder/                  # 名片夹（saved_card 收卡快照）
+    │   ├── template/                # 我的模板（card_template 用户自存名片排版模板）
     │   ├── media/                   # 上传（视频 501 槽位，ADR-006）
-    │   ├── card/                    # 实体卡、写卡任务、/api/p 落地页数据、/c 分流、访客埋点
+    │   ├── card/                    # 实体卡、写卡任务、/api/p 落地页三级解析、小程序收卡 URL Scheme、/c 分流、访客埋点
     │   ├── design/                  # 设计稿、自动预检、模板
     │   ├── order/                   # 订单、支付流水、地址、售后
-    │   ├── theme/                   # 主题 token
+    │   ├── theme/                   # 主题 token（Atmospheric Glass 四主题）
     │   ├── config/                  # sys_config（ADR-005）
     │   ├── audit/                   # 审计日志
     │   └── admin/                   # 后台：登录/仪表盘/订单/预检/写卡/售后/配置/审计
     └── resources/
         ├── application.yml
-        └── db/migration/            # V1 建表 / V2 种子 / V3 profile 公开 token（ADR-008）/ V4 dynamic_config + video_enabled=true（ADR-006 修订）/ V5 sys_user.email + 密码复用（ADR-010）
+        └── db/migration/            # V1 建表 / V2 种子 / V3 profile token / V4 dynamic_config / V5 email+密码 / V6-V7 动态模板 / V8 多名片+信息资产+名片夹+四主题 / V9 自存模板 / V10 微信 openid+unionid 唯一索引
 ```
 
 ## 关键设计
 
-- **public_token**：128bit SecureRandom → base62 定长 22 字符（`common/PublicTokenGenerator`），唯一索引防遍历；实体卡与名片（ADR-008）共用同一生成器，存量名片由 V3 迁移回填。
+- **public_token**：128bit SecureRandom → base62 定长 22 字符（`common/PublicTokenGenerator`），唯一索引防遍历；实体卡、名片（ADR-008）与用户唯一主页（V8 `sys_user.public_token`）共用同一生成器，存量名片由 V3、存量用户由 V8 迁移回填。
+- **多名片与版式（V8）**：`profile.is_active` 通过部分唯一索引 `WHERE is_active = TRUE` 保证每用户最多一张当前名片；`orientation`（portrait/landscape）、`layout_mode`（free/grid）、`layout_preset`（6 种母版）、`theme_key`（10 款动态主题）、`surface_config`（strength 0-100）、`layout_items`（x/y 0-100、size 10-40）、`avatar_config`、`show_prefixes`、`share_fields`、`back_art` 均在 `ProfileSchema` 校验。
+- **Flyway V8 迁移**：新增 `sys_user.public_token` / `identity_assets`、`profile` V7 列并回填 `is_active`、新建 `saved_card`（`(owner_user_id, source_token)` 唯一）；写入 Atmospheric Glass V2.3 四主题（`glass-day`/`glass-night`/`member-day`/`member-night`），停用 `business`/`minimal-tech` 并将原偏好用户迁移到 `glass-day`。
+- **Flyway V9 迁移（我的模板）**：新建 `card_template`（`user_id` 外键 + `(user_id, created_at DESC, id DESC)` 索引），字段与小程序 `CardTemplate` 一一对应（`id` 下发为字符串，`layout_items` / `surface_config` / `avatar_config` 为 JSONB，`kind` 默认 `dynamic`）；`POST /api/card-templates` 未传 `id` 新增、传本人 `id` 覆盖更新，删除仅限本人。
+- **Flyway V10 迁移（微信登录）**：为 `sys_user.wechat_openid` 与 `wechat_unionid` 建部分唯一索引（`WHERE ... IS NOT NULL`），防并发登录重复建号，不影响手机号/密码/管理员账号。
 - **计价**：下单金额 = `sys_config.card_unit_price` × qty + `freight`，当时价格快照进订单（ADR-005）。
 - **写卡数据**：mock-pay 时生成 `write_payload = {uri: {h5_base_url}/c/{token}, text: 姓名|职位|公司(≤60字节)}`，NTAG213 容量内（ADR-003）。
 - **状态枚举**：订单/设计/写卡/售后状态直接用中文枚举值存储（与管理后台契约一致）；实体卡 `activation_status` 用小写英文（inactive/active/lost/disabled），`/api/p` 映射为 ACTIVE/LOST/INACTIVE。
 - **命名策略**：Jackson 全局 SNAKE_CASE（后台/小程序契约）；`/api/p/{token}` 与 `/api/config/public` 用 Map 显式输出驼峰键（H5 契约）。
 - **审计**：下单/支付/激活/挂失/审核/发货/写卡/换卡/配置变更全部写 audit_log。
-- **C 端认证三通道（ADR-010）**：①短信验证码（自动注册，dev 固定 123456）；②手机号/邮箱 + 密码（`/api/auth/register` 注册即登录、`/api/auth/login-password`，BCrypt 复用管理员管线，账号不存在/密码为空/密码错误统一报「账号或密码错误」防账号探测）；③微信登录（TODO）。`wechat_openid`/`wechat_unionid` 槽位已在 V1 预留，小程序上线后加绑定/解绑接口。
+- **C 端认证三通道（ADR-010）**：①短信验证码（自动注册，dev 固定 123456）；②手机号/邮箱 + 密码（`/api/auth/register` 注册即登录、`/api/auth/login-password`，BCrypt 复用管理员管线，账号不存在/密码为空/密码错误统一报「账号或密码错误」防账号探测）；③微信小程序静默登录（`/api/auth/wechat`，`WechatAuthService` + `common/wechat/WechatApiClient` JDK HttpClient 5s 超时，未配置密钥走确定性 mock，按 openid → unionid 查找或自动注册）。
 - **动态展示区（dynamic_config，ADR-006 修订）**：`{mode:"canvas|video|template", video_url?, poster_url?, template_id?, decorations?:[{id,x,y,scale}]}`；校验：mode 必填枚举、video 模式必有 video_url、decorations ≤10 且 x/y∈[0,1]、scale∈[0.5,2]，非法 400。背景短视频仅局部恢复（≤15s 前端约束/≤20MB/mp4·mov·webm/本地存储），完整视频功能（转码/VOD）仍暂停。
 
 ## 遗留 TODO
 
-- 微信登录（`/api/auth/wechat` 501 占位）与微信支付（`/api/pay/wechat/notify` 501 占位）：接 wx-java SDK；已有账号绑定/解绑微信（openid 槽位已留，ADR-010）一并实现。
+- 已有手机号/密码账号绑定/解绑微信（ADR-010）：当前微信登录按 openid → unionid 查找或自动新建 C 端账号，账号合并/绑定接口后续补充。
+- 微信支付（`/api/pay/wechat/notify` 501 占位）：接微信支付商户平台回调与验签。
 - 注册二次验证（ADR-010）：生产环境注册前需短信/邮箱验证防冒占，与短信服务商/SMTP 接入同批。
 - 视频能力恢复：media 表/上传路由/sys_config 开关槽位已留，接云 VOD（ADR-006）。
 - 上传改 OSS 直传 + CDN；`/c/{token}` UA 细分（微信内跳小程序 / App 唤起预留）。

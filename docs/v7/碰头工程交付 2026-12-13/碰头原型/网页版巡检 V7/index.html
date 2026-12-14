@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>碰头 · 网页交互 V7</title><link rel="stylesheet" href="card-renderer.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="card-surface.css"></head>
+<body>
+<div class="app">
+<header><span class="brand"><i></i> 碰头</span><button class="secondary" data-act="v7-restart">重新开始交互检查</button></header>
+<main id="main">
+<section id="login" class="page"><h2>登录碰头</h2><p>选择一个测试账号开始走查。查看现有名片和排版，请选「已有名片账号」。</p><button class="primary" data-act="login-empty">模拟新账号登录</button><button class="row" data-act="login-existing">模拟已有名片账号登录</button><button class="secondary" data-act="login-failure">模拟登录失败</button><p id="login-result" role="status"></p></section>
+<section id="home" class="page home" hidden>
+<div id="empty" class="empty">
+<div><small>你的第一张名片</small><h1>认识一下。</h1></div>
+<div class="deck"><button class="blank" data-act="v7-first"><span>碰头 / NAME CARD</span><b>＋</b><span>待署名</span></button></div>
+<button class="primary" data-act="v7-first">创建第一张名片</button>
+</div>
+<div id="live" class="live" hidden>
+<small id="motion-label" class="motion-label"></small>
+<div class="scene" id="scene" role="group" aria-label="名片主体，连续点按三次翻面">
+<div class="rotor" id="rotor">
+<div class="face front"><div class="bg"><div id="theme-backdrop"></div></div><div id="ascii" aria-hidden="true"></div><div class="content" id="front"></div></div>
+<div class="face back"><div id="back" class="content"></div></div>
+</div></div>
+<div class="actions"><div class="tools"><button data-act="share">分享名片</button><button data-act="orient" id="orient">转为横版</button><button data-act="flip" id="flip">查看背面</button><button data-act="layout">编辑排版</button><button data-act="v7-detail">名片详情</button></div><div class="member-tools" id="member-tools"></div></div>
+</div>
+</section>
+<section id="library" class="page" hidden></section>
+<section id="workshop" class="page" hidden></section>
+<section id="profile" class="page" hidden></section>
+</main>
+<nav aria-label="主导航" hidden><button data-tab="home"><span>▣</span>名片</button><button data-tab="library"><span>▤</span>名片夹</button><button data-tab="workshop"><span>▧</span>名片工坊</button><button data-tab="profile"><span>◎</span>我的</button></nav>
+</div>
+<dialog id="dialog"><div class="sheet"><form method="dialog"><button class="close" aria-label="关闭">×</button></form><div id="sheet"></div><button class="secondary review-reset" data-act="v7-restart">重新开始交互检查</button></div></dialog>
+<div id="toast" role="status"></div>
+<p id="startup-error" class="startup-error" role="alert">若按钮无法点击，请用浏览器打开托管后的 V7 页面，或确认已完整解压整个 V7 文件夹。</p>
+<script src="card-renderer.js"></script><script src="app.js"></script><script src="review.js"></script><script src="static-cards.js"></script><script src="v5.js"></script><script src="v6.js"></script><script src="card-surface.js"></script><script src="v7.js"></script>
+</body></html>

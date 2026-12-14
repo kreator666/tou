@@ -5,11 +5,11 @@ import { applyTheme } from './theme/themes'
 import CardPage from './components/CardPage'
 import RestrictedPage from './components/RestrictedPage'
 
-// 路由:/c/:token(NFC 短链落地页)与 /p/:token(预览)均渲染名片页;
+// 路由:/u/:token(用户唯一主页)、/c/:token(NFC 短链落地页)与 /p/:token(预览)均渲染名片页;
 // 未引入路由库,首屏体积优先
 // 部署在子路径时(如 /tou/,vite --base),pathname 带前缀,故不锚定开头
 function parseToken(pathname: string): string | null {
-  const m = pathname.match(/\/(?:c|p)\/([A-Za-z0-9_-]+)\/?$/)
+  const m = pathname.match(/\/(?:u|c|p)\/([A-Za-z0-9_-]+)\/?$/)
   return m ? m[1] : null
 }
 
@@ -77,12 +77,12 @@ function BrandHome() {
   return (
     <div className="home">
       <div className="home-hero">
-        <div className="home-logo">透 TOU</div>
+        <div className="home-logo">碰头</div>
         <p className="home-tagline">碰一下,不只是交换联系方式,而是认识一个人</p>
       </div>
       <div className="home-body">
         <p className="home-desc">
-          透 TOU 电子名片:碰一碰 NFC 透卡,或扫描卡面二维码,即可打开对方的动态名片。
+          碰头动态电子名片:碰一碰 NFC 透卡,或扫描卡面二维码,即可打开对方的动态名片。
         </p>
         <div className="home-demo">
           <input

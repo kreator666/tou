@@ -1,3 +1,3 @@
 export default definePageConfig({
-  navigationBarTitleText: '透卡设计器',
+  navigationBarTitleText: '名片设计器',
 })

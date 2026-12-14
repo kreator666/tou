@@ -1,102 +1,98 @@
-// 编辑资料页：全字段表单 + 每个字段的可见性选择（对应 visibility JSONB）
-// 联系方式（手机/邮箱/微信）UI 上分字段输入，提交/回显时与 server 的
-// contacts: [{type,value,visibility}] 数组互转（见 server profile 契约）
-import { View, Text, Input, Textarea, Button, Picker, Image } from '@tarojs/components'
-import Taro, { useDidShow } from '@tarojs/taro'
+import { View, Text, Input, Textarea, Button, Image } from '@tarojs/components'
+import Taro, { useDidShow, useRouter } from '@tarojs/taro'
 import { useState } from 'react'
-import { getMyProfile, createProfile, updateProfile } from '@/api/profile'
+import { getIdentityAssets, updateIdentityAssets } from '@/api/user'
 import { uploadImage } from '@/api/media'
-import { ContactItem, ContactVisibility, Profile, VisibilityLevel } from '@/api/types'
-import PixelAvatar from '@/components/PixelAvatar'
+import { IdentityAssets } from '@/api/types'
 import ThemeRoot from '@/components/ThemeRoot'
 import { resolveMediaUrl } from '@/config'
 import { requireAuth } from '@/utils/auth'
+import { CARD_FIELD_LABELS } from '@/utils/cardLayout'
+import { identifyAssets, RecognizedIdentity } from '@/utils/identity'
 import './index.scss'
 
-/** 基础字段（visibility 为 public|contacts|private） */
-type BaseFieldKey = 'display_name' | 'title' | 'company' | 'bio'
-/** 联系方式字段（映射 contacts 数组元素，visibility 为 public|click|private） */
-type ContactFieldKey = 'phone' | 'email' | 'wechat'
-type FieldKey = BaseFieldKey | ContactFieldKey
+const EMPTY_ASSETS: IdentityAssets = {
+  name: '',
+  role: '',
+  org: '',
+  bio: '',
+  phone: '',
+  wechat: '',
+  email: '',
+  douyin: '',
+  red: '',
+  website: '',
+  avatar: '',
+  brand_logo: '',
+}
 
-const BASE_FIELD_DEFS: { key: BaseFieldKey; label: string; placeholder: string; textarea?: boolean }[] = [
-  { key: 'display_name', label: '姓名', placeholder: '你的姓名' },
-  { key: 'title', label: '职位', placeholder: '如：产品设计师' },
-  { key: 'company', label: '公司', placeholder: '公司名称' },
-  { key: 'bio', label: '简介', placeholder: '一句话介绍自己', textarea: true },
-]
-
-const CONTACT_FIELD_DEFS: { key: ContactFieldKey; label: string; placeholder: string }[] = [
-  { key: 'phone', label: '手机号', placeholder: '联系电话' },
-  { key: 'email', label: '邮箱', placeholder: '联系邮箱' },
-  { key: 'wechat', label: '微信号', placeholder: '微信号' },
-]
-
-const VISIBILITY_OPTIONS: { value: VisibilityLevel; label: string }[] = [
-  { value: 'public', label: '公开' },
-  { value: 'contacts', label: '仅联系人' },
-  { value: 'private', label: '私密' },
-]
-
-const CONTACT_VISIBILITY_OPTIONS: { value: ContactVisibility; label: string }[] = [
-  { value: 'public', label: '公开' },
-  { value: 'click', label: '点击可见' },
-  { value: 'private', label: '私密' },
+const FORM_FIELDS: { key: keyof IdentityAssets; placeholder: string; textarea?: boolean }[] = [
+  { key: 'name', placeholder: '你的真实姓名或常用名（必填）' },
+  { key: 'role', placeholder: '如：产品设计师 / 独立开发者' },
+  { key: 'org', placeholder: '所在公司、团队或工作室' },
+  { key: 'bio', placeholder: '用一两句话介绍你的方向与专长', textarea: true },
+  { key: 'phone', placeholder: '联系电话' },
+  { key: 'wechat', placeholder: '微信号' },
+  { key: 'email', placeholder: 'name@example.com' },
+  { key: 'douyin', placeholder: '抖音号（选填）' },
+  { key: 'red', placeholder: '小红书号（选填）' },
+  { key: 'website', placeholder: 'https://your-site.com（选填）' },
 ]
 
 export default function ProfileEditPage() {
-  const [profileId, setProfileId] = useState<number | ''>('')
-  const [form, setForm] = useState<Record<FieldKey, string>>({
-    display_name: '',
-    title: '',
-    company: '',
-    bio: '',
-    phone: '',
-    email: '',
-    wechat: '',
-  })
-  const [visibility, setVisibility] = useState<Record<string, VisibilityLevel>>({})
-  const [contactVisibility, setContactVisibility] = useState<Record<string, ContactVisibility>>({})
-  const [avatar, setAvatar] = useState('')
+  const router = useRouter()
+  const createAfterSave = router.params?.create === '1'
+  const [form, setForm] = useState<IdentityAssets>(EMPTY_ASSETS)
+  const [pasteText, setPasteText] = useState('')
+  const [recognitionMsg, setRecognitionMsg] = useState('')
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useDidShow(async () => {
     if (!requireAuth()) return
-    const p = await getMyProfile()
-    if (p) {
-      setProfileId(p.profile_id)
-      setAvatar(p.avatar || '')
-      // contacts 数组 -> 分字段表单
-      const contactOf = (type: string) => p.contacts?.find((c) => c.type === type)
-      setForm({
-        display_name: p.display_name || '',
-        title: p.title || '',
-        company: p.company || '',
-        bio: p.bio || '',
-        phone: contactOf('phone')?.value || '',
-        email: contactOf('email')?.value || '',
-        wechat: contactOf('wechat')?.value || '',
-      })
-      setVisibility(p.visibility || {})
-      const cv: Record<string, ContactVisibility> = {}
-      for (const c of p.contacts || []) {
-        cv[c.type] = c.visibility
-      }
-      setContactVisibility(cv)
+    try {
+      const assets = await getIdentityAssets()
+      setForm({ ...EMPTY_ASSETS, ...assets })
+    } catch {
+      // 请求层已提示
     }
   })
 
-  const setField = (key: FieldKey, value: string) =>
-    setForm((f) => ({ ...f, [key]: value }))
+  const setField = (key: keyof IdentityAssets, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
 
-  const setFieldVisibility = (key: BaseFieldKey, level: VisibilityLevel) =>
-    setVisibility((v) => ({ ...v, [key]: level }))
+  const applyRecognized = (values: RecognizedIdentity) => {
+    setForm((prev) => ({ ...prev, ...values }))
+    setRecognitionMsg(`已填入 ${Object.keys(values).length} 项候选资料，可继续修改后保存。`)
+  }
 
-  const setContactFieldVisibility = (key: ContactFieldKey, level: ContactVisibility) =>
-    setContactVisibility((v) => ({ ...v, [key]: level }))
+  const handleIdentify = async () => {
+    const values = identifyAssets(pasteText)
+    const keys = Object.keys(values) as (keyof IdentityAssets)[]
+    if (!keys.length) {
+      setRecognitionMsg('未识别到字段，原文已保留，可在下方手动填写。')
+      return
+    }
+    const conflicts = keys.filter(
+      (key) => !!form[key]?.trim() && form[key].trim() !== values[key]
+    )
+    if (conflicts.length > 0) {
+      const labels = conflicts.map((key) => CARD_FIELD_LABELS[key] || key).join('、')
+      const res = await Taro.showModal({
+        title: '覆盖已有信息？',
+        content: `识别结果与当前表单的「${labels}」不同，是否用识别结果覆盖？`,
+        confirmText: '覆盖填入',
+        cancelText: '保留原值',
+      })
+      if (!res.confirm) {
+        setRecognitionMsg('已取消覆盖，表单保持原有内容。')
+        return
+      }
+    }
+    applyRecognized(values)
+  }
 
-  /** 选择并上传头像：chooseImage（H5 为 file input）→ uploadFile → 写本地 avatar 状态，随表单保存 */
   const handleChooseAvatar = async () => {
     if (uploading) return
     let filePath = ''
@@ -104,16 +100,14 @@ export default function ProfileEditPage() {
       const res = await Taro.chooseImage({ count: 1, sizeType: ['compressed'] })
       filePath = res.tempFilePaths[0]
     } catch {
-      return // 用户取消选择
+      return
     }
     setUploading(true)
-    Taro.showLoading({ title: '上传中…' })
+    Taro.showLoading({ title: '上传头像中…' })
     try {
       const { url } = await uploadImage(filePath, 'avatar')
-      setAvatar(url)
-      Taro.showToast({ title: '头像已上传', icon: 'success' })
-    } catch {
-      // toast 已在 uploadImage 内处理
+      setField('avatar', url)
+      Taro.showToast({ title: '头像已更新', icon: 'success' })
     } finally {
       Taro.hideLoading()
       setUploading(false)
@@ -121,38 +115,34 @@ export default function ProfileEditPage() {
   }
 
   const handleSave = async () => {
-    if (!form.display_name.trim()) {
-      Taro.showToast({ title: '姓名不能为空', icon: 'none' })
+    const name = form.name.trim()
+    if (!name) {
+      Taro.showToast({ title: '请填写姓名', icon: 'none' })
+      return
+    }
+    if (form.email && !/^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$/.test(form.email.trim())) {
+      Taro.showToast({ title: '邮箱格式不正确', icon: 'none' })
       return
     }
     setSaving(true)
     try {
-      // 分字段 -> contacts 数组（空值不上送）
-      const contacts: ContactItem[] = CONTACT_FIELD_DEFS.filter((d) => form[d.key].trim()).map(
-        (d) => ({
-          type: d.key,
-          value: form[d.key].trim(),
-          visibility: contactVisibility[d.key] || 'public',
-        })
-      )
-      const payload: Partial<Profile> = {
-        display_name: form.display_name.trim(),
-        title: form.title,
-        company: form.company,
-        bio: form.bio,
-        avatar,
-        contacts,
-        visibility,
+      const payload: IdentityAssets = { ...form, name }
+      for (const key of Object.keys(payload) as (keyof IdentityAssets)[]) {
+        payload[key] = payload[key]?.trim() || ''
       }
-      if (profileId !== '') {
-        await updateProfile(profileId, payload)
-      } else {
-        await createProfile(payload)
-      }
-      Taro.showToast({ title: '已保存', icon: 'success' })
-      setTimeout(() => Taro.navigateBack(), 400)
+      await updateIdentityAssets(payload)
+      Taro.showToast({ title: '信息资产已保存', icon: 'success' })
+      setTimeout(() => {
+        if (createAfterSave) {
+          Taro.redirectTo({ url: '/pages/card-editor/index?new=1' })
+        } else {
+          Taro.navigateBack({
+            fail: () => Taro.switchTab({ url: '/pages/profile/index' }),
+          })
+        }
+      }, 400)
     } catch {
-      // toast 已在 request 层处理
+      // 请求层已提示
     } finally {
       setSaving(false)
     }
@@ -161,119 +151,79 @@ export default function ProfileEditPage() {
   return (
     <ThemeRoot>
       <View className='profile-edit'>
-        <View className='card'>
-          {/* 头像上传：正常显示照片；未上传时显示随机像素小人 + 提示 */}
-          <View className='form-item'>
-            <Text className='form-item__label'>头像</Text>
-            <View className='profile-edit__avatar-row' onClick={handleChooseAvatar}>
-              <View className='profile-edit__avatar-preview'>
-                {avatar ? (
-                  <Image
-                    className='profile-edit__avatar-img'
-                    src={resolveMediaUrl(avatar)}
-                    mode='aspectFill'
-                  />
-                ) : (
-                  <PixelAvatar name={form.display_name || 'TOU'} size={72} animated={false} />
-                )}
-              </View>
-              <View className='profile-edit__avatar-meta'>
-                <Text className='profile-edit__avatar-action'>
-                  {uploading ? '上传中…' : avatar ? '点击更换头像' : '点击上传头像'}
-                </Text>
-                {!avatar && (
-                  <Text className='profile-edit__avatar-hint'>
-                    未上传头像，已生成随机像素形象
-                  </Text>
-                )}
-              </View>
+        <View className='profile-edit__hero'>
+          <Text className='profile-edit__title'>公共身份资产</Text>
+          <Text className='profile-edit__subtitle'>一次维护姓名、职位与联系方式，多张名片自动读取</Text>
+        </View>
+
+        <View className='card profile-edit__paste-card'>
+          <Text className='form-item__label'>智能识别填入</Text>
+          <Textarea
+            className='profile-edit__paste-input'
+            placeholder='粘贴一段自我介绍、简历摘要或联系方式，例如：我叫陆景川，职位：品牌设计师，公司：屿光工作室，微信：lujc_design'
+            value={pasteText}
+            maxlength={2000}
+            onInput={(e) => setPasteText(e.detail.value)}
+          />
+          <Button className='profile-edit__identify-btn' onClick={handleIdentify}>
+            识别并填入
+          </Button>
+          {!!recognitionMsg && <Text className='profile-edit__recognition'>{recognitionMsg}</Text>}
+        </View>
+
+        <View className='card profile-edit__form-card'>
+          <View className='profile-edit__avatar-row' onClick={handleChooseAvatar}>
+            <View className='profile-edit__avatar-preview'>
+              {form.avatar ? (
+                <Image
+                  className='profile-edit__avatar-img'
+                  src={resolveMediaUrl(form.avatar)}
+                  mode='aspectFill'
+                />
+              ) : (
+                <Text className='profile-edit__avatar-letter'>{form.name?.slice(0, 1) || '碰'}</Text>
+              )}
             </View>
-            {/* 名片动态区效果预览：有头像=特征提取卡通小人，无头像=随机像素小人 */}
-            <View className='profile-edit__anim-preview'>
-              <PixelAvatar avatarUrl={avatar} name={form.display_name || 'TOU'} size={72} />
-              <Text className='profile-edit__anim-tip'>名片动态区效果预览</Text>
+            <View className='profile-edit__avatar-meta'>
+              <Text className='profile-edit__avatar-action'>
+                {uploading ? '上传中…' : form.avatar ? '点击更换头像' : '点击上传头像'}
+              </Text>
+              <Text className='profile-edit__avatar-hint'>将同步作为新名片的默认头像</Text>
             </View>
           </View>
 
-          {BASE_FIELD_DEFS.map((def) => {
-            const current = visibility[def.key] || 'public'
-            const currentLabel =
-              VISIBILITY_OPTIONS.find((o) => o.value === current)?.label || '公开'
-            return (
-              <View className='form-item' key={def.key}>
-                <View className='row--between'>
-                  <Text className='form-item__label'>{def.label}</Text>
-                  {/* 字段级可见性选择 */}
-                  <Picker
-                    mode='selector'
-                    range={VISIBILITY_OPTIONS.map((o) => o.label)}
-                    value={VISIBILITY_OPTIONS.findIndex((o) => o.value === current)}
-                    onChange={(e) =>
-                      setFieldVisibility(
-                        def.key,
-                        VISIBILITY_OPTIONS[Number(e.detail.value)].value
-                      )
-                    }
-                  >
-                    <Text className='profile-edit__vis'>可见性：{currentLabel} ›</Text>
-                  </Picker>
-                </View>
-                {def.textarea ? (
-                  <Textarea
-                    className='form-item__input profile-edit__textarea'
-                    placeholder={def.placeholder}
-                    value={form[def.key]}
-                    onInput={(e) => setField(def.key, e.detail.value)}
-                  />
-                ) : (
-                  <Input
-                    className='form-item__input'
-                    placeholder={def.placeholder}
-                    value={form[def.key]}
-                    onInput={(e) => setField(def.key, e.detail.value)}
-                  />
-                )}
-              </View>
-            )
-          })}
-
-          {CONTACT_FIELD_DEFS.map((def) => {
-            const current = contactVisibility[def.key] || 'public'
-            const currentLabel =
-              CONTACT_VISIBILITY_OPTIONS.find((o) => o.value === current)?.label || '公开'
-            return (
-              <View className='form-item' key={def.key}>
-                <View className='row--between'>
-                  <Text className='form-item__label'>{def.label}</Text>
-                  <Picker
-                    mode='selector'
-                    range={CONTACT_VISIBILITY_OPTIONS.map((o) => o.label)}
-                    value={CONTACT_VISIBILITY_OPTIONS.findIndex((o) => o.value === current)}
-                    onChange={(e) =>
-                      setContactFieldVisibility(
-                        def.key,
-                        CONTACT_VISIBILITY_OPTIONS[Number(e.detail.value)].value
-                      )
-                    }
-                  >
-                    <Text className='profile-edit__vis'>可见性：{currentLabel} ›</Text>
-                  </Picker>
-                </View>
+          {FORM_FIELDS.map((def) => (
+            <View className='form-item' key={def.key}>
+              <Text className='form-item__label'>
+                {CARD_FIELD_LABELS[def.key]}
+                {def.key === 'name' && <Text className='profile-edit__required'> *</Text>}
+              </Text>
+              {def.textarea ? (
+                <Textarea
+                  className='form-item__input profile-edit__textarea'
+                  placeholder={def.placeholder}
+                  value={form[def.key]}
+                  maxlength={1000}
+                  onInput={(e) => setField(def.key, e.detail.value)}
+                />
+              ) : (
                 <Input
                   className='form-item__input'
                   placeholder={def.placeholder}
                   value={form[def.key]}
+                  maxlength={def.key === 'bio' ? 1000 : 128}
                   onInput={(e) => setField(def.key, e.detail.value)}
                 />
-              </View>
-            )
-          })}
+              )}
+            </View>
+          ))}
+
           <Button
-            className={`btn btn--primary ${saving ? 'btn--disabled' : ''}`}
+            className={`pt-btn-primary ${saving ? 'btn--disabled' : ''}`}
             disabled={saving}
             onClick={handleSave}
           >
-            {saving ? '保存中…' : '保存'}
+            {saving ? '保存中…' : createAfterSave ? '保存并继续创建名片' : '保存到我的信息资产'}
           </Button>
         </View>
       </View>

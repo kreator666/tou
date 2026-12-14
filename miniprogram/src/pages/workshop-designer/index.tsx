@@ -1,575 +1,905 @@
-// 透卡设计器：正反面切换 + canvas 2d 画布 + 图层编辑/拖动 + 安全区/禁印区遮罩 + 保存/预检
-// 坐标系：卡片实际尺寸 mm（85.6 x 54），渲染时按画布像素缩放
-import { View, Text, Button, Canvas, Input, ScrollView } from '@tarojs/components'
-import Taro, { useDidShow } from '@tarojs/taro'
-import { useRef, useState } from 'react'
-import { getTemplates, saveDesign, precheckDesign } from '@/api/design'
+import { Button, Input, ScrollView, Switch, Text, Textarea, View } from '@tarojs/components'
+import Taro, { useReady } from '@tarojs/taro'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getDesigns, getTemplates, runDesignPrecheck, saveDesign } from '@/api/design'
+import { uploadImage } from '@/api/media'
 import { getMyProfile } from '@/api/profile'
-import { Artwork, DesignLayer, PrecheckItem, Template } from '@/api/types'
+import { getIdentityAssets } from '@/api/user'
+import type {
+  Artwork,
+  CardOrientation,
+  FreeArtwork,
+  GridArtwork,
+  GridDirection,
+  GridItem,
+  GridMarker,
+  IdentityAssets,
+  PrecheckItem,
+  Template,
+} from '@/api/types'
+import PtIcon, { IconName } from '@/components/PtIcon'
 import ThemeRoot from '@/components/ThemeRoot'
 import { requireAuth } from '@/utils/auth'
-import { getCanvasPoint, initCanvas2d, IS_H5 } from '@/utils/canvas'
-import { BG_TEMPLATES, BgTemplate, drawBgArt, isLightColor } from '@/utils/bgArt'
-import { drawCardBg, GEN_PREFIX, genBgTemplateId, isGenBg } from '@/utils/cardBg'
-import { TEMPLATES as DYN_TEMPLATES } from '@/dynamic/templates'
-import { drawGenartFrame, genartBaseColor } from '@/utils/genartFrame'
-import { getTemplatePreset, TemplatePreset } from '@/utils/templatePresets'
-import { drawPseudoQr } from '@/utils/pseudoQr'
+import { clampNumber } from '@/utils/cardLayout'
+import {
+  applyGridFormat,
+  artworkDisplayName,
+  cacheLocalDesign,
+  computePlacement,
+  defaultFontSize,
+  defaultMarker,
+  emptyGridArtwork,
+  FIELD_LABELS,
+  gridDims,
+  hasMarkerIcon,
+  hasPrecheckError,
+  isGridArtwork,
+  loadPrintRequirements,
+  MARKER_LABELS,
+  PRINT_FIELDS,
+  PRINT_PALETTES,
+  qrReserve,
+  recommendPalette,
+  rotateGridItems,
+  seedGridItems,
+  TEMPLATE_SERIES,
+} from '@/utils/printGrid'
+import { getTemplatePreset } from '@/utils/templatePresets'
+import FreeArtworkEditor, { defaultFreeArtwork } from './FreeArtworkEditor'
+import GridCardView from './GridCardView'
 import './index.scss'
 
-/** 卡面尺寸与安全区/禁印区参数（mm，按卡厂刀模图配置化前的内置默认值，架构 4.4） */
-const CARD_W = 85.6
-const CARD_H = 54
-const SAFE_MM = 3 // 出血/安全区内缩
-const ANTENNA_MM = 4 // 芯片/天线禁印区（四边环形）
-
-const FONT_COLORS = ['#FFFFFF', '#1F2329', '#1B2A4A', '#C9A96A', '#0E7C7B', '#DC2626']
-
 type SideKey = 'front' | 'back'
+type SheetKind = 'palette' | 'ai-layout' | 'preview' | 'order' | null
 
-/** 默认 artwork：按模板预设初始化配色与生成艺术背景，文字图层绑定名片字段，二维码/NFC 标记默认开 */
-function defaultArtwork(name: string, title: string, preset: TemplatePreset): Artwork {
-  return {
-    front: {
-      bgColor: preset.bgColor,
-      bgArt: preset.bgArt,
-      bgSeed: Math.floor(Math.random() * 1e6),
-      // 动态同款（gen:*）：种子用 displayName，卡面即名片动态区背景的静态定格（ADR-011）
-      ...(isGenBg(preset.bgArt) ? { bgSeedText: name } : {}),
-      layers: [
-        { id: 'name', type: 'text', bindField: 'display_name', content: name, x: 8, y: 20, w: 45, h: 9, fontSize: 18, color: preset.nameColor, visible: true },
-        { id: 'title', type: 'text', bindField: 'title', content: title, x: 8, y: 31, w: 40, h: 6, fontSize: 10, color: preset.titleColor, visible: true },
-        { id: 'img', type: 'image', x: 60, y: 8, w: 18, h: 18, visible: false },
-      ],
-    },
-    back: {
-      bgColor: preset.backBgColor,
-      layers: [
-        { id: 'qrcode', type: 'qrcode', x: 33, y: 12, w: 20, h: 20, visible: true },
-        { id: 'nfc', type: 'nfc', x: 68, y: 38, w: 12, h: 12, visible: true },
-      ],
-    },
-  }
+const FONT_SIZES = [10, 12, 14, 16, 18, 20]
+const DEFAULT_TEMPLATE_STUB = { template_id: 1, category: 'business' as const, theme_tag: 'glass-day' }
+const FIELD_ICON_MAP: Record<string, IconName> = {
+  name: 'card-detail',
+  role: 'field-role',
+  org: 'field-organization',
+  bio: 'field-bio',
+  phone: 'contact-phone',
+  email: 'contact-email',
+  website: 'card-website',
+  wechat: 'contact-wechat',
+  douyin: 'contact-douyin',
+  red: 'contact-xiaohongshu',
+  avatar: 'nav-account',
+  logo: 'card-logo',
+  qr: 'workshop-qr',
 }
 
-let layerSeq = 100
+function touchPoint(e: any) {
+  const t = e.touches?.[0] || e.changedTouches?.[0] || e
+  return { x: t.clientX ?? t.pageX ?? 0, y: t.clientY ?? t.pageY ?? 0 }
+}
 
-export default function DesignerPage() {
+export default function WorkshopDesignerPage() {
+  const [ready, setReady] = useState(false)
+  const [mode, setMode] = useState<'grid' | 'free'>('grid')
   const [template, setTemplate] = useState<Template | null>(null)
-  const [artwork, setArtwork] = useState<Artwork | null>(null)
-  const [side, setSide] = useState<SideKey>('front')
-  const [selectedId, setSelectedId] = useState('')
+  const [templateId, setTemplateId] = useState<number>(1)
   const [designId, setDesignId] = useState<number | ''>('')
-  const [precheckItems, setPrecheckItems] = useState<PrecheckItem[] | null>(null)
-  const [saving, setSaving] = useState(false)
-  /** 名片姓名：动态同款背景的种子（与名片动态区一致，ADR-011） */
+  const [grid, setGrid] = useState<GridArtwork>(() => emptyGridArtwork())
+  const [freeArtwork, setFreeArtwork] = useState<FreeArtwork | null>(null)
+  const [assets, setAssets] = useState<IdentityAssets | null>(null)
   const [profileName, setProfileName] = useState('')
 
-  // canvas 节点与尺寸（px）
-  const canvasRef = useRef<any>(null)
-  const canvasSize = useRef({ w: 0, h: 0 })
-  // 拖动状态
-  const dragRef = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null)
+  const [side, setSide] = useState<SideKey>('front')
+  const [selectedId, setSelectedId] = useState('name')
+  const [direction, setDirection] = useState<GridDirection>('horizontal')
+  const [span, setSpan] = useState(4)
+  const [conflictCells, setConflictCells] = useState<number[]>([])
+  const [targetCells, setTargetCells] = useState<number[]>([])
+  const [targetInvalid, setTargetInvalid] = useState(false)
 
-  useDidShow(async () => {
-    if (!requireAuth()) return
-    const router = Taro.getCurrentInstance().router
-    const templateId = router?.params?.templateId || ''
-    const [tpls, profile] = await Promise.all([getTemplates(), getMyProfile()])
-    const tpl = tpls.find((t) => String(t.template_id) === templateId) || tpls[0]
-    setTemplate(tpl)
-    const name = profile?.display_name || '你的名字'
-    setProfileName(profile?.display_name || '')
-    const aw = defaultArtwork(name, profile?.title || '你的职位', getTemplatePreset(tpl))
-    setArtwork(aw)
-    // 等画布挂载后初始化
-    setTimeout(() => {
-      initCanvas(aw)
-      initBgPreviews(aw.front.bgColor, name)
-    }, 100)
+  const [sheet, setSheet] = useState<SheetKind>(null)
+  const [pendingPalette, setPendingPalette] = useState(0)
+  const [paletteTip, setPaletteTip] = useState('')
+  const [aiRequest, setAiRequest] = useState('')
+  const [precheckItems, setPrecheckItems] = useState<PrecheckItem[] | null>(null)
+  const [previewSide, setPreviewSide] = useState<SideKey>('front')
+  const [skuId, setSkuId] = useState('pvc-frost')
+  const [qty, setQty] = useState(10)
+  const [saving, setSaving] = useState(false)
+  const [checking, setChecking] = useState(false)
+
+  const itemsRef = useRef<GridItem[]>([])
+  const stageRect = useRef({ left: 0, top: 0, width: 0, height: 0 })
+  const dragRef = useRef<{ id: string; origItems: GridItem[]; moved: boolean } | null>(null)
+  const targetIndexRef = useRef<number | null>(null)
+  const conflictTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const currentItems = grid[side]
+  itemsRef.current = currentItems
+  const dims = gridDims(grid.orientation)
+  const selectedItem = currentItems.find((item) => item.id === selectedId)
+  const selectedIsImage = selectedId === 'avatar' || selectedId === 'logo'
+  const selectedIsQr = selectedId === 'qr'
+  const spanLimit = direction === 'horizontal' ? dims.cols : dims.rows
+  const activeSpan = selectedItem
+    ? direction === 'horizontal'
+      ? selectedItem.w
+      : selectedItem.h
+    : Math.min(span, spanLimit)
+
+  const measureStage = useCallback(() => {
+    Taro.createSelectorQuery()
+      .select('#print-grid-stage')
+      .boundingClientRect()
+      .exec((res) => {
+        const r = res?.[0]
+        if (r) stageRect.current = { left: r.left, top: r.top, width: r.width, height: r.height }
+      })
+  }, [])
+
+  useReady(() => {
+    setTimeout(measureStage, 200)
   })
 
-  /** 初始化 canvas 2d 节点（平台抽象层：weapp 用 node 查询，h5 用 DOM 查询） */
-  const initCanvas = (aw: Artwork) => {
-    initCanvas2d('designer-canvas', ({ ctx, width, height }) => {
-      canvasRef.current = { ctx }
-      canvasSize.current = { w: width, h: height }
-      draw(aw, side, selectedId)
-    })
-  }
+  useEffect(() => {
+    if (!requireAuth()) return
+    let cancelled = false
+    const params = Taro.getCurrentInstance().router?.params || {}
+    const init = async () => {
+      try {
+        const [tpls, userAssets, profile] = await Promise.all([
+          getTemplates(),
+          getIdentityAssets().catch(() => null),
+          getMyProfile().catch(() => null),
+        ])
+        if (cancelled) return
+        setTemplate(tpls[0] || null)
+        setAssets(userAssets)
+        setProfileName(profile?.display_name || userAssets?.name || '碰头用户')
 
-  const mm2px = () => canvasSize.current.w / CARD_W
-
-  /** 初始化背景模板预览小画布（纹理随当前面底色联动；动态同款用姓名作种子，与名片动态区一致） */
-  const initBgPreviews = (baseColor: string, seedText?: string) => {
-    BG_TEMPLATES.forEach((t) => {
-      initCanvas2d(`bg-preview-${t.id}`, ({ ctx, width, height }) => {
-        drawBgArt(ctx, width, height, t.id, baseColor, 7)
-      })
-    })
-    DYN_TEMPLATES.forEach((t) => {
-      initCanvas2d(`bg-preview-gen-${t.id}`, ({ ctx, width, height }) => {
-        drawGenartFrame(ctx, width, height, t.id, seedText || profileName || 'TOU')
-      })
-    })
-  }
-
-  /** 选择纹理背景：写入当前面 artwork 并重绘（bgSeed 随机一次后随设计稿保存） */
-  const onPickBg = (t: BgTemplate) => {
-    if (!artwork) return
-    const next: Artwork = JSON.parse(JSON.stringify(artwork))
-    if (t.id === 'none') {
-      delete next[side].bgArt
-      delete next[side].bgSeed
-      delete next[side].bgSeedText
-    } else {
-      next[side].bgArt = t.id
-      next[side].bgSeed = Math.floor(Math.random() * 1e6)
-      delete next[side].bgSeedText
-    }
-    setArtwork(next)
-    redraw(next)
-  }
-
-  /** 选择动态同款背景（ADR-011）：bgArt='gen:<id>'，种子=姓名（与名片动态区一致），底色取模板色板 */
-  const onPickGenBg = (dynId: string) => {
-    if (!artwork) return
-    const next: Artwork = JSON.parse(JSON.stringify(artwork))
-    next[side].bgArt = GEN_PREFIX + dynId
-    next[side].bgSeedText = profileName || 'TOU'
-    next[side].bgColor = genartBaseColor(dynId)
-    delete next[side].bgSeed
-    setArtwork(next)
-    redraw(next)
-  }
-
-  /** 重绘画布（外部状态变化后调用） */
-  const redraw = (aw?: Artwork, s?: SideKey, sel?: string) => {
-    const a = aw || artwork
-    if (!a) return
-    draw(a, s || side, sel !== undefined ? sel : selectedId)
-  }
-
-  /** 主绘制：背景 -> 图层 -> 选中高亮 -> 安全区/禁印区遮罩 */
-  const draw = (aw: Artwork, curSide: SideKey, sel: string) => {
-    const ctx = canvasRef.current?.ctx
-    if (!ctx) return
-    const { w, h } = canvasSize.current
-    const scale = mm2px()
-    const cur = aw[curSide]
-
-    // 背景：纯色 / 生成纹理 / 动态同款静态帧（utils/cardBg 统一分发，seed 固定保证可复现）
-    drawCardBg(ctx, w, h, cur.bgArt, cur.bgColor, cur.bgSeed, cur.bgSeedText)
-
-    // 图层
-    for (const layer of cur.layers) {
-      if (!layer.visible) continue
-      const x = layer.x * scale
-      const y = layer.y * scale
-      const lw = layer.w * scale
-      const lh = layer.h * scale
-      if (layer.type === 'text') {
-        // pt -> px：1pt = 0.3528mm
-        const fontPx = (layer.fontSize || 10) * 0.3528 * scale
-        ctx.fillStyle = layer.color || '#FFFFFF'
-        ctx.font = `${layer.id === 'name' ? 'bold ' : ''}${fontPx}px sans-serif`
-        ctx.textBaseline = 'middle'
-        ctx.fillText(layer.content || '', x, y + lh / 2)
-      } else if (layer.type === 'qrcode') {
-        drawPseudoQr(ctx, { x, y, size: lw, content: 'https://t.tou.example/c/TOKEN' })
-      } else if (layer.type === 'nfc') {
-        // NFC 标记：同心弧
-        ctx.strokeStyle = layer.color || '#C9A96A'
-        ctx.lineWidth = Math.max(1.5, scale * 0.5)
-        for (let i = 1; i <= 3; i++) {
-          ctx.beginPath()
-          ctx.arc(x + lw / 2, y + lh / 2, (lw / 2) * (i / 3), -Math.PI / 3, Math.PI / 3)
-          ctx.stroke()
+        if (params.designId) {
+          const list = await getDesigns()
+          if (cancelled) return
+          const found = list.find((d) => String(d.design_id) === String(params.designId))
+          if (!found) {
+            Taro.showToast({ title: '未找到该设计稿，已新建草稿', icon: 'none' })
+          } else {
+            setDesignId(found.design_id)
+            setTemplateId(found.template_id)
+            if (isGridArtwork(found.artwork)) {
+              setMode('grid')
+              setGrid(found.artwork)
+              setSelectedId(found.artwork.front[0]?.id || 'name')
+            } else {
+              setMode('free')
+              setFreeArtwork(found.artwork)
+            }
+            setReady(true)
+            if (params.preview === '1') {
+              setTimeout(() => setSheet('preview'), 200)
+            }
+            return
+          }
         }
-      } else if (layer.type === 'image') {
-        // 图片上传占位（TODO：接入 OSS 直传后绘制真实图片）
-        ctx.strokeStyle = '#9CA3AF'
-        ctx.setLineDash([4, 3])
-        ctx.strokeRect(x, y, lw, lh)
-        ctx.setLineDash([])
-        ctx.fillStyle = '#9CA3AF'
-        ctx.font = `${Math.max(9, scale * 2.4)}px sans-serif`
-        ctx.textAlign = 'center'
-        ctx.fillText('图片占位', x + lw / 2, y + lh / 2)
-        ctx.textAlign = 'left'
-      }
 
-      // 选中高亮框
-      if (layer.id === sel) {
-        ctx.strokeStyle = '#FF7A00'
-        ctx.lineWidth = 1.5
-        ctx.setLineDash([5, 3])
-        ctx.strokeRect(x - 2, y - 2, lw + 4, lh + 4)
-        ctx.setLineDash([])
-      }
-    }
-
-    // 芯片/天线禁印区遮罩（四边环形，斜纹提示）
-    ctx.save()
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.10)'
-    const a = ANTENNA_MM * scale
-    ctx.fillRect(0, 0, w, a)
-    ctx.fillRect(0, h - a, w, a)
-    ctx.fillRect(0, a, a, h - a * 2)
-    ctx.fillRect(w - a, a, a, h - a * 2)
-    ctx.restore()
-
-    // 安全区虚线框（3mm 内缩）
-    const s = SAFE_MM * scale
-    ctx.strokeStyle = 'rgba(14, 124, 123, 0.9)'
-    ctx.lineWidth = 1
-    ctx.setLineDash([6, 4])
-    ctx.strokeRect(s, s, w - s * 2, h - s * 2)
-    ctx.setLineDash([])
-  }
-
-  // ---- 触摸/鼠标拖动（坐标换算走平台抽象层） ----
-  const getTouch = (e: any) => getCanvasPoint(e, 'designer-canvas')
-
-  const onTouchStart = (e: any) => {
-    if (!artwork) return
-    const { x, y } = getTouch(e)
-    const scale = mm2px()
-    // 命中检测：从上往下（后绘制的优先）
-    const layers = artwork[side].layers
-    for (let i = layers.length - 1; i >= 0; i--) {
-      const l = layers[i]
-      if (!l.visible) continue
-      if (x >= l.x * scale && x <= (l.x + l.w) * scale && y >= l.y * scale && y <= (l.y + l.h) * scale) {
-        setSelectedId(l.id)
-        dragRef.current = { id: l.id, offsetX: x - l.x * scale, offsetY: y - l.y * scale }
-        redraw(artwork, side, l.id)
-        return
+        const seriesKey = params.series || 'minimal'
+        const seriesTplId = TEMPLATE_SERIES.find((s) => s.key === seriesKey)?.templateId || 1
+        setTemplateId(seriesTplId)
+        const nextGrid = emptyGridArtwork(loadPrintRequirements(), seriesKey)
+        nextGrid.front = seedGridItems(seriesKey, 'portrait', userAssets)
+        const tpl = tpls.find((t) => t.template_id === seriesTplId) || tpls[0]
+        if (tpl) setTemplate(tpl)
+        setGrid(nextGrid)
+        setSelectedId(nextGrid.front[0]?.id || 'name')
+        if (nextGrid.front[0]) {
+          setDirection(nextGrid.front[0].direction)
+          setSpan(nextGrid.front[0].w)
+        }
+        setReady(true)
+        if (params.mode === 'free') {
+          const preset = getTemplatePreset(tpl || DEFAULT_TEMPLATE_STUB)
+          setFreeArtwork(defaultFreeArtwork(profile?.display_name || userAssets?.name || '你的名字', profile?.title || userAssets?.role || '你的职位', preset))
+          setMode('free')
+        }
+      } catch {
+        // 请求层已提示
       }
     }
-    setSelectedId('')
-    redraw(artwork, side, '')
-  }
-
-  const onTouchMove = (e: any) => {
-    const drag = dragRef.current
-    if (!drag || !artwork) return
-    // H5 桌面端鼠标事件：未按下按键时不拖动
-    if (IS_H5 && e.type?.startsWith('mouse') && e.buttons === 0) return
-    const { x, y } = getTouch(e)
-    const scale = mm2px()
-    setArtwork((prev) => {
-      if (!prev) return prev
-      const next: Artwork = JSON.parse(JSON.stringify(prev))
-      const l = next[side].layers.find((it) => it.id === drag.id)
-      if (!l) return prev
-      // 限制在卡片范围内拖动
-      l.x = Math.min(Math.max((x - drag.offsetX) / scale, 0), CARD_W - l.w)
-      l.y = Math.min(Math.max((y - drag.offsetY) / scale, 0), CARD_H - l.h)
-      redraw(next)
-      return next
-    })
-  }
-
-  const onTouchEnd = () => {
-    dragRef.current = null
-  }
-
-  // ---- 图层操作 ----
-  const updateLayer = (id: string, patch: Partial<DesignLayer>) => {
-    setArtwork((prev) => {
-      if (!prev) return prev
-      const next: Artwork = JSON.parse(JSON.stringify(prev))
-      const l = next[side].layers.find((it) => it.id === id)
-      if (l) Object.assign(l, patch)
-      redraw(next)
-      return next
-    })
-  }
-
-  /** 添加文字图层（默认色按当前面底色亮度取反，保证可见） */
-  const addTextLayer = () => {
-    const id = `text_${layerSeq++}`
-    const layer: DesignLayer = {
-      id, type: 'text', content: '新文字', x: 10, y: 40, w: 30, h: 6,
-      fontSize: 10, color: isLightColor(artwork?.[side].bgColor || '') ? '#1F2329' : '#FFFFFF', visible: true,
+    init()
+    return () => {
+      cancelled = true
+      if (conflictTimer.current) clearTimeout(conflictTimer.current)
     }
-    setArtwork((prev) => {
-      if (!prev) return prev
-      const next: Artwork = JSON.parse(JSON.stringify(prev))
-      next[side].layers.push(layer)
-      redraw(next, side, id)
-      return next
-    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const artwork: Artwork = useMemo(
+    () => (mode === 'grid' ? grid : freeArtwork || grid),
+    [mode, grid, freeArtwork]
+  )
+
+  const flashConflict = (cells: number[]) => {
+    setConflictCells(cells)
+    if (conflictTimer.current) clearTimeout(conflictTimer.current)
+    conflictTimer.current = setTimeout(() => setConflictCells([]), 1800)
+  }
+
+  const selectField = (id: string) => {
     setSelectedId(id)
-  }
-
-  const switchSide = (s: SideKey) => {
-    setSide(s)
-    setSelectedId('')
-    redraw(artwork || undefined, s, '')
-    if (artwork) initBgPreviews(artwork[s].bgColor)
-  }
-  // ---- 保存 / 预检 / 下单 ----
-  const handleSave = async (): Promise<number | ''> => {
-    if (!artwork || !template) return ''
-    const design = await saveDesign({
-      design_id: designId || undefined,
-      template_id: template.template_id,
-      artwork,
-    })
-    setDesignId(design.design_id)
-    return design.design_id
-  }
-
-  const onSave = async () => {
-    setSaving(true)
-    try {
-      await handleSave()
-      Taro.showToast({ title: '设计已保存', icon: 'success' })
-    } catch {
-      // toast 已在 request 层处理
-    } finally {
-      setSaving(false)
+    setConflictCells([])
+    if (id === 'qr') {
+      if (side !== 'back') setSide('back')
+      const list = grid.back
+      if (!list.some((item) => item.id === 'qr')) {
+        const reserve = qrReserve(grid.orientation)
+        const { cells, blocked } = computePlacement(list, 'back', grid.orientation, 'qr', reserve.start, reserve.w, reserve.h)
+        if (!blocked) {
+          setGrid((prev) => ({ ...prev, back: [...prev.back, { id: 'qr', cells, w: reserve.w, h: reserve.h, direction: 'horizontal' }] }))
+        }
+      }
+      if (!grid.qr_image) chooseAndUploadImage('qr')
+      return
+    }
+    const item = grid[side].find((entry) => entry.id === id)
+    if (item) {
+      setDirection(item.direction)
+      setSpan(item.direction === 'horizontal' ? item.w : item.h)
+    } else {
+      setSpan((prev) => Math.min(prev, direction === 'horizontal' ? dims.cols : dims.rows))
     }
   }
 
-  const onPrecheck = async () => {
-    if (!artwork) return
-    Taro.showLoading({ title: '预检中…' })
+  const placeSelectedAt = (index: number) => {
+    if (!selectedId) {
+      Taro.showToast({ title: '先从下方字段库选择内容，再点击目标格', icon: 'none' })
+      return
+    }
+    const list = currentItems
+    const existing = list.find((item) => item.id === selectedId)
+    const dir = existing?.direction || direction
+    const w = selectedIsQr ? qrReserve(grid.orientation).w : dir === 'horizontal' ? (existing?.w || Math.min(span, dims.cols)) : 1
+    const h = selectedIsQr ? qrReserve(grid.orientation).h : dir === 'vertical' ? (existing?.h || Math.min(span, dims.rows)) : 1
+    const start = selectedIsQr ? qrReserve(grid.orientation).start : index
+    const { cells, blocked } = computePlacement(list, side, grid.orientation, selectedId, start, w, h)
+    if (blocked) {
+      flashConflict(cells.length ? cells : [start])
+      Taro.showToast({ title: '位置冲突或超界，原来位置已保留', icon: 'none' })
+      return
+    }
+    const nextItem: GridItem = {
+      id: selectedId,
+      cells,
+      w,
+      h,
+      direction: dir,
+      size: existing?.size || defaultFontSize(selectedId),
+      marker: selectedId === 'name' ? 'plain' : existing?.marker || defaultMarker(selectedId),
+      text: existing?.text,
+      image: existing?.image,
+      hidden: false,
+    }
+    setGrid((prev) => ({
+      ...prev,
+      [side]: [...prev[side].filter((item) => item.id !== selectedId), nextItem],
+    }))
+    setDirection(dir)
+    setSpan(dir === 'horizontal' ? w : h)
+    setConflictCells([])
+  }
+
+  const onStageTouchMove = (e: any) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const { width, height, left, top } = stageRect.current
+    if (!width || !height) return
+    const pt = touchPoint(e)
+    const col = Math.floor(((pt.x - left) / width) * dims.cols)
+    const row = Math.floor(((pt.y - top) / height) * dims.rows)
+    if (col < 0 || col >= dims.cols || row < 0 || row >= dims.rows) return
+    drag.moved = true
+    const index = row * dims.cols + col
+    const item = drag.origItems.find((entry) => entry.id === drag.id)
+    if (!item || drag.id === 'qr') return
+    targetIndexRef.current = index
+    const { cells, blocked } = computePlacement(drag.origItems, side, grid.orientation, drag.id, index, item.w, item.h)
+    setTargetCells(cells.length ? cells : [index])
+    setTargetInvalid(blocked)
+  }
+
+  const onStageTouchEnd = () => {
+    const drag = dragRef.current
+    const targetIndex = targetIndexRef.current
+    dragRef.current = null
+    targetIndexRef.current = null
+    setTargetCells([])
+    setTargetInvalid(false)
+    if (!drag?.moved) return
+    const item = drag.origItems.find((entry) => entry.id === drag.id)
+    if (!item) return
+    const list = drag.origItems
+    const index = targetIndex ?? item.cells[0]
+    const { cells, blocked } = computePlacement(list, side, grid.orientation, drag.id, index, item.w, item.h)
+    if (blocked) {
+      setGrid((prev) => ({ ...prev, [side]: list }))
+      flashConflict(cells.length ? cells : [index])
+      Taro.showToast({ title: '位置冲突或超界，原来位置已保留', icon: 'none' })
+    } else {
+      setGrid((prev) => ({
+        ...prev,
+        [side]: list.map((entry) => (entry.id === drag.id ? { ...entry, cells, hidden: false } : entry)),
+      }))
+    }
+  }
+
+  const changeOrientation = (next: CardOrientation) => {
+    if (next === grid.orientation) return
+    setGrid((prev) => ({
+      ...prev,
+      orientation: next,
+      front: rotateGridItems(prev.front, prev.orientation, next),
+      back: rotateGridItems(prev.back, prev.orientation, next),
+    }))
+    const nextDims = gridDims(next)
+    setSpan((prev) => Math.min(prev, direction === 'horizontal' ? nextDims.cols : nextDims.rows))
+    setConflictCells([])
+    setTimeout(measureStage, 200)
+  }
+
+  const changeDirection = (next: GridDirection) => {
+    setDirection(next)
+    const nextSpan = Math.min(activeSpan, next === 'horizontal' ? dims.cols : dims.rows)
+    setSpan(nextSpan)
+    if (!selectedItem || selectedIsQr) return
+    const res = applyGridFormat(currentItems, side, grid.orientation, selectedId, next, nextSpan)
+    if (!res.ok) {
+      flashConflict(res.conflict)
+      Taro.showToast({ title: '尺寸或方向有冲突，保留上一有效设置', icon: 'none' })
+      return
+    }
+    setGrid((prev) => ({ ...prev, [side]: res.items }))
+    setConflictCells([])
+  }
+
+  const changeSpan = (nextSpan: number) => {
+    setSpan(nextSpan)
+    if (!selectedItem || selectedIsQr) return
+    const res = applyGridFormat(currentItems, side, grid.orientation, selectedId, direction, nextSpan)
+    if (!res.ok) {
+      flashConflict(res.conflict)
+      Taro.showToast({ title: '尺寸或方向有冲突，保留上一有效设置', icon: 'none' })
+      return
+    }
+    setGrid((prev) => ({ ...prev, [side]: res.items }))
+    setConflictCells([])
+  }
+
+  const updateSelected = (patch: Partial<GridItem>) => {
+    if (!selectedItem) return
+    setGrid((prev) => ({
+      ...prev,
+      [side]: prev[side].map((item) => (item.id === selectedId ? { ...item, ...patch } : item)),
+    }))
+  }
+
+  const removeSelected = () => {
+    if (!selectedId) return
+    setGrid((prev) => ({ ...prev, [side]: prev[side].filter((item) => item.id !== selectedId) }))
+    setSelectedId('')
+  }
+
+  const cycleField = (step: number) => {
+    const visible = currentItems.filter((item) => !item.hidden)
+    if (!visible.length) return
+    const idx = visible.findIndex((item) => item.id === selectedId)
+    const next = visible[(idx < 0 ? 0 : (idx + step + visible.length) % visible.length)]
+    selectField(next.id)
+  }
+
+  const chooseAndUploadImage = async (target: 'qr' | 'avatar' | 'logo') => {
+    let filePath = ''
     try {
-      const items = await precheckDesign(artwork)
-      setPrecheckItems(items)
+      const res = await Taro.chooseImage({ count: 1, sizeType: ['compressed'] })
+      filePath = res.tempFilePaths[0]
+    } catch {
+      return
+    }
+    Taro.showLoading({ title: '上传图片中…' })
+    try {
+      const { url } = await uploadImage(filePath, target === 'qr' ? 'wechat_qr' : target)
+      if (target === 'qr') {
+        setGrid((prev) => ({ ...prev, qr_image: url }))
+      } else {
+        setGrid((prev) => ({
+          ...prev,
+          [side]: prev[side].map((item) => (item.id === target ? { ...item, image: url } : item)),
+        }))
+      }
+      Taro.showToast({ title: '图片已上传', icon: 'success' })
     } finally {
       Taro.hideLoading()
     }
   }
 
-  const onGoOrder = async () => {
-    const id = await handleSave()
-    if (!id) return
-    Taro.navigateTo({ url: `/pages/order-confirm/index?designId=${id}&templateId=${template?.template_id}` })
+  const handleModeChange = (nextMode: 'grid' | 'free') => {
+    if (nextMode === mode) return
+    if (nextMode === 'free' && !freeArtwork) {
+      const tpl = template
+      const preset = getTemplatePreset(tpl || DEFAULT_TEMPLATE_STUB)
+      setFreeArtwork(defaultFreeArtwork(profileName, assets?.role || '你的职位', preset))
+    }
+    setMode(nextMode)
   }
 
-  const currentLayers = artwork?.[side].layers || []
-  const selectedLayer = currentLayers.find((l) => l.id === selectedId)
+  const buildCurrentArtwork = (): Artwork => artwork
+
+  const handleSave = async (silent = false): Promise<number | ''> => {
+    const payload = buildCurrentArtwork()
+    setSaving(true)
+    try {
+      const saved = await saveDesign({
+        design_id: designId || undefined,
+        template_id: templateId,
+        artwork: payload,
+      })
+      setDesignId(saved.design_id)
+      cacheLocalDesign(saved)
+      if (!silent) Taro.showToast({ title: '设计已保存', icon: 'success' })
+      return saved.design_id
+    } catch {
+      return ''
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const openPreview = async () => {
+    setChecking(true)
+    try {
+      const items = await runDesignPrecheck(buildCurrentArtwork(), assets)
+      setPrecheckItems(items)
+      setPreviewSide('front')
+      setSheet('preview')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const handleAiLayout = () => {
+    const req = aiRequest.trim()
+    if (!req) {
+      Taro.showToast({ title: '请先描述这张卡的用途', icon: 'none' })
+      return
+    }
+    const keys = ['name', ...PRINT_FIELDS.map((f) => f.id).filter((id) => id !== 'name' && id !== 'qr' && req.includes(FIELD_LABELS[id]))]
+    const seeded = seedGridItems(grid.template_series || 'minimal', grid.orientation, assets).filter((item) =>
+      keys.includes(item.id)
+    )
+    if (!seeded.length) {
+      Taro.showToast({ title: '未匹配到可用字段，请补充需求', icon: 'none' })
+      return
+    }
+    setGrid((prev) => ({ ...prev, front: seeded }))
+    setSide('front')
+    setSheet(null)
+    Taro.showToast({ title: '已应用排版建议', icon: 'success' })
+  }
+
+  const previewItems = precheckItems || []
+  const blockedByError = hasPrecheckError(previewItems)
+  const currentAssetText =
+    selectedId && assets && selectedId in assets
+      ? String(assets[selectedId as keyof IdentityAssets] || '')
+      : ''
 
   return (
     <ThemeRoot>
       <View className='designer'>
-        {/* 正反面切换 */}
-        <View className='designer__side-switch'>
-          <Text
-            className={`designer__side ${side === 'front' ? 'designer__side--active' : ''}`}
-            onClick={() => switchSide('front')}
-          >
-            正面
-          </Text>
-          <Text
-            className={`designer__side ${side === 'back' ? 'designer__side--active' : ''}`}
-            onClick={() => switchSide('back')}
-          >
-            背面
-          </Text>
-        </View>
-
-        {/* 画布 */}
-        <View className='designer__canvas-wrap'>
-          {/* H5 桌面浏览器无触摸事件，补鼠标拖拽（IS_H5 为编译期常量，小程序端不携带） */}
-          <Canvas
-            type='2d'
-            id='designer-canvas'
-            className='designer__canvas'
-            onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
-            onTouchEnd={onTouchEnd}
-            {...(IS_H5
-              ? { onMouseDown: onTouchStart, onMouseMove: onTouchMove, onMouseUp: onTouchEnd }
-              : {})}
-          />
-          <Text className='designer__hint'>
-            虚线内为 3mm 安全区；红色遮罩为芯片/天线禁印区；拖动可移动图层
-          </Text>
-        </View>
-
-        {/* 背景：动态同款（ADR-011，与名片动态区同源）+ 生成纹理 */}
-        <View className='card'>
-          <Text className='text-title'>背景（{side === 'front' ? '正面' : '背面'}）</Text>
-
-          <Text className='designer__bg-group'>动态同款 · 名片动态区背景的静态定格</Text>
-          <ScrollView scrollX className='designer__bgs'>
-            {DYN_TEMPLATES.map((t) => (
+        <View className='designer__topbar pt-glass'>
+          <View className='designer__modes'>
+            {(['grid', 'free'] as const).map((m) => (
               <View
-                key={t.id}
-                className={`designer__bg-item ${
-                  genBgTemplateId(artwork?.[side].bgArt) === t.id ? 'designer__bg-item--active' : ''
-                }`}
-                onClick={() => onPickGenBg(t.id)}
+                key={m}
+                className={`designer__mode ${mode === m ? 'designer__mode--active' : ''}`}
+                onClick={() => handleModeChange(m)}
               >
-                <Canvas type='2d' id={`bg-preview-gen-${t.id}`} className='designer__bg-preview' />
-                <Text className='designer__bg-name'>{t.name}</Text>
+                {m === 'grid' ? '网格排版' : '自由排版'}
               </View>
             ))}
-          </ScrollView>
-
-          <Text className='designer__bg-group'>生成纹理</Text>
-          <ScrollView scrollX className='designer__bgs'>
-            {BG_TEMPLATES.map((t) => (
-              <View
-                key={t.id}
-                className={`designer__bg-item ${
-                  (artwork?.[side].bgArt || 'none') === t.id ? 'designer__bg-item--active' : ''
-                }`}
-                onClick={() => onPickBg(t)}
-              >
-                <Canvas type='2d' id={`bg-preview-${t.id}`} className='designer__bg-preview' />
-                <Text className='designer__bg-name'>{t.name}</Text>
-              </View>
-            ))}
-          </ScrollView>
-
-          {isGenBg(artwork?.[side].bgArt) && (
-            <Text className='designer__gen-hint'>
-              动态同款背景按你的姓名生成，与名片动态区看到的是同一幅——名片什么样，透卡就什么样
-            </Text>
-          )}
-        </View>
-
-        {/* 图层列表 */}
-        <View className='card'>
-          <View className='row--between'>
-            <Text className='text-title'>图层（{side === 'front' ? '正面' : '背面'}）</Text>
-            <Text className='designer__add-text' onClick={addTextLayer}>
-              + 添加文字
-            </Text>
           </View>
-          {currentLayers.map((l) => (
-            <View
-              key={l.id}
-              className={`designer__layer ${selectedId === l.id ? 'designer__layer--active' : ''}`}
-              onClick={() => {
-                setSelectedId(l.id)
-                redraw(artwork || undefined, side, l.id)
-              }}
-            >
-              <Text className='designer__layer-name'>
-                {layerTypeName(l.type)}
-                {l.type === 'text' ? `：${l.content}` : ''}
-              </Text>
-              <Text
-                className='designer__layer-toggle'
-                onClick={(e) => {
-                  e.stopPropagation()
-                  updateLayer(l.id, { visible: !l.visible })
-                }}
-              >
-                {l.visible ? '显示' : '隐藏'}
-              </Text>
-            </View>
-          ))}
-
-          {/* 选中图层属性编辑 */}
-          {selectedLayer?.type === 'text' && (
-            <View className='designer__props'>
-              <View className='form-item'>
-                <Text className='form-item__label'>文字内容</Text>
-                <Input
-                  className='form-item__input'
-                  value={selectedLayer.content}
-                  onInput={(e) => updateLayer(selectedLayer.id, { content: e.detail.value })}
-                />
-              </View>
-              <View className='row--between designer__prop-row'>
-                <Text className='form-item__label'>字号（{selectedLayer.fontSize}pt）</Text>
-                <View className='row'>
-                  <Button
-                    className='btn btn--ghost designer__step-btn'
-                    onClick={() =>
-                      updateLayer(selectedLayer.id, {
-                        fontSize: Math.max(4, (selectedLayer.fontSize || 10) - 1),
-                      })
-                    }
-                  >
-                    -
-                  </Button>
-                  <Button
-                    className='btn btn--ghost designer__step-btn'
-                    onClick={() =>
-                      updateLayer(selectedLayer.id, {
-                        fontSize: Math.min(30, (selectedLayer.fontSize || 10) + 1),
-                      })
-                    }
-                  >
-                    +
-                  </Button>
-                </View>
-              </View>
-              <View className='designer__colors'>
-                {FONT_COLORS.map((c) => (
-                  <View
-                    key={c}
-                    className={`designer__color ${selectedLayer.color === c ? 'designer__color--active' : ''}`}
-                    style={{ background: c }}
-                    onClick={() => updateLayer(selectedLayer.id, { color: c })}
-                  />
-                ))}
-              </View>
-            </View>
-          )}
-          {selectedLayer?.type === 'image' && (
-            <View className='designer__props'>
-              <Button
-                className='btn btn--ghost'
-                onClick={() =>
-                  Taro.showToast({ title: '图片上传占位：正式版接 OSS 直传', icon: 'none' })
-                }
-              >
-                上传图片（占位）
-              </Button>
-            </View>
-          )}
-        </View>
-
-        {/* 操作区 */}
-        <View className='designer__actions'>
-          <Button className='btn btn--ghost' onClick={onPrecheck}>
-            自动预检
-          </Button>
-          <Button className={`btn btn--primary ${saving ? 'btn--disabled' : ''}`} disabled={saving} onClick={onSave}>
-            保存设计
-          </Button>
-          <Button className='btn btn--accent' onClick={onGoOrder}>
-            去下单
-          </Button>
-        </View>
-
-        {/* 预检结果弹层 */}
-        {precheckItems && (
-          <View className='designer__modal-mask' onClick={() => setPrecheckItems(null)}>
-            <View className='designer__modal' onClick={(e) => e.stopPropagation()}>
-              <Text className='text-title'>自动预检结果</Text>
-              {precheckItems.map((item, i) => (
-                <View key={i} className='designer__check-item'>
-                  <Text className={`designer__check-level designer__check-level--${item.level}`}>
-                    {item.level === 'pass' ? '通过' : item.level === 'warning' ? '提醒' : '错误'}
-                  </Text>
-                  <View className='designer__check-body'>
-                    <Text className='designer__check-name'>{item.item}</Text>
-                    <Text className='designer__check-msg'>{item.message}</Text>
-                  </View>
+          {mode === 'grid' && (
+            <View className='designer__ori-group'>
+              {(['portrait', 'landscape'] as const).map((ori) => (
+                <View
+                  key={ori}
+                  className={`designer__ori ${grid.orientation === ori ? 'designer__ori--active' : ''}`}
+                  onClick={() => changeOrientation(ori)}
+                >
+                  <PtIcon name={ori === 'portrait' ? 'card-portrait' : 'card-landscape'} size={26} color={grid.orientation === ori ? '#FFFFFF' : 'var(--supporting)'} />
+                  <Text>{ori === 'portrait' ? '竖版' : '横版'}</Text>
                 </View>
               ))}
-              <Button className='btn btn--primary' onClick={() => setPrecheckItems(null)}>
-                知道了
-              </Button>
             </View>
-          </View>
+          )}
+        </View>
+
+        {mode === 'grid' ? (
+          <>
+            <View className='designer__side-bar'>
+              <View
+                className={`designer__side-pill ${side === 'front' ? 'designer__side-pill--active' : ''}`}
+                onClick={() => { setSide('front'); setConflictCells([]) }}
+              >
+                正面
+              </View>
+              <View
+                className={`designer__side-pill ${side === 'back' ? 'designer__side-pill--active' : ''}`}
+                onClick={() => { setSide('back'); setConflictCells([]) }}
+              >
+                背面
+              </View>
+              <View className='designer__palette-btn' onClick={() => { setPendingPalette(grid.palette); setPaletteTip(''); setSheet('palette') }}>
+                <PtIcon name='workshop-color' size={28} color='var(--cta)' />
+                <Text>{PRINT_PALETTES[grid.palette].name}</Text>
+              </View>
+            </View>
+
+            <View className='designer__stage' onTouchMove={onStageTouchMove} onTouchEnd={onStageTouchEnd} onTouchCancel={onStageTouchEnd}>
+              <GridCardView
+                artwork={grid}
+                side={side}
+                assets={assets}
+                selectedId={selectedId}
+                conflictCells={conflictCells}
+                targetCells={targetCells}
+                targetInvalid={targetInvalid}
+                editable
+                onCellClick={placeSelectedAt}
+                onItemClick={selectField}
+                onItemTouchStart={(e, item) => {
+                  measureStage()
+                  setSelectedId(item.id)
+                  dragRef.current = { id: item.id, origItems: itemsRef.current, moved: false }
+                }}
+              />
+            </View>
+
+            <View className='designer__panel pt-glass'>
+              <View className='row--between designer__panel-head'>
+                <Text className='designer__panel-title'>字段库（{side === 'front' ? '正面' : '背面'}）</Text>
+                <View className='designer__ai-link' onClick={() => setSheet('ai-layout')}>
+                  <PtIcon name='workshop-ai' size={24} color='var(--cta)' />
+                  <Text>AI 排版建议</Text>
+                </View>
+              </View>
+              <ScrollView scrollX className='designer__field-scroll' enhanced showScrollbar={false}>
+                <View className='designer__field-track'>
+                  {PRINT_FIELDS.map((field) => {
+                    const onCard = currentItems.some((item) => item.id === field.id)
+                    const isActive = selectedId === field.id
+                    return (
+                      <View
+                        key={field.id}
+                        className={`designer__field-chip ${isActive ? 'designer__field-chip--active' : ''} ${onCard ? 'designer__field-chip--on' : ''}`}
+                        onClick={() => selectField(field.id)}
+                      >
+                        <PtIcon name={FIELD_ICON_MAP[field.id]} size={28} color={isActive ? '#FFFFFF' : 'var(--supporting)'} />
+                        <Text>{field.label}</Text>
+                      </View>
+                    )
+                  })}
+                </View>
+              </ScrollView>
+
+              <View className='designer__cycle'>
+                <Text className='designer__cycle-btn' onClick={() => cycleField(-1)}>← 上一项</Text>
+                <Text className='designer__cycle-current'>{selectedId ? FIELD_LABELS[selectedId] : '未选择字段'}</Text>
+                <Text className='designer__cycle-btn' onClick={() => cycleField(1)}>下一项 →</Text>
+              </View>
+
+              {selectedId && (
+                <View className='designer__format'>
+                  <View className='designer__format-row'>
+                    <Text className='designer__format-label'>方向</Text>
+                    {(['horizontal', 'vertical'] as const).map((dir) => (
+                      <View
+                        key={dir}
+                        className={`designer__chip ${direction === dir ? 'designer__chip--active' : ''} ${selectedIsQr ? 'designer__chip--disabled' : ''}`}
+                        onClick={() => !selectedIsQr && changeDirection(dir)}
+                      >
+                        {dir === 'horizontal' ? '横排' : '竖排'}
+                      </View>
+                    ))}
+                    <View className='designer__remove' onClick={removeSelected}>移除</View>
+                  </View>
+
+                  {!selectedIsQr && !selectedIsImage && (
+                    <>
+                      <View className='designer__format-row designer__format-row--wrap'>
+                        <Text className='designer__format-label'>占格</Text>
+                        {Array.from({ length: spanLimit }, (_, i) => i + 1).map((n) => (
+                          <View
+                            key={n}
+                            className={`designer__chip ${activeSpan === n ? 'designer__chip--active' : ''}`}
+                            onClick={() => changeSpan(n)}
+                          >
+                            {direction === 'horizontal' ? `1×${n}` : `${n}×1`}{n === spanLimit ? '·满' : ''}
+                          </View>
+                        ))}
+                      </View>
+
+                      <View className='designer__format-row designer__format-row--wrap'>
+                        <Text className='designer__format-label'>字号</Text>
+                        {FONT_SIZES.map((size) => (
+                          <View
+                            key={size}
+                            className={`designer__chip ${(selectedItem?.size || defaultFontSize(selectedId)) === size ? 'designer__chip--active' : ''}`}
+                            onClick={() => updateSelected({ size })}
+                          >
+                            {size}px
+                          </View>
+                        ))}
+                      </View>
+
+                      <View className='designer__format-row designer__format-row--wrap'>
+                        <Text className='designer__format-label'>标记</Text>
+                        {(['icon', 'prefix', 'plain'] as GridMarker[])
+                          .filter((m) => (selectedId === 'name' ? m === 'plain' : m !== 'icon' || hasMarkerIcon(selectedId)))
+                          .map((m) => (
+                            <View
+                              key={m}
+                              className={`designer__chip ${(selectedId === 'name' ? 'plain' : selectedItem?.marker || defaultMarker(selectedId)) === m ? 'designer__chip--active' : ''}`}
+                              onClick={() => updateSelected({ marker: m })}
+                            >
+                              {MARKER_LABELS[m]}
+                            </View>
+                          ))}
+                      </View>
+
+                      <Input
+                        className='designer__text-input'
+                        placeholder={currentAssetText ? `默认读取：${currentAssetText}` : `填写${FIELD_LABELS[selectedId]}（可选）`}
+                        value={selectedItem?.text ?? ''}
+                        onInput={(e) => updateSelected({ text: e.detail.value })}
+                      />
+                    </>
+                  )}
+
+                  {selectedIsQr && (
+                    <View className='designer__upload-box'>
+                      <Text className='designer__upload-tip'>
+                        {grid.qr_image ? '已上传真实微信码图片，点击可更换' : '请上传真实微信二维码图片（固定预留区）'}
+                      </Text>
+                      <Button className='btn btn--ghost designer__upload-btn' onClick={() => chooseAndUploadImage('qr')}>
+                        {grid.qr_image ? '更换微信码' : '上传微信码'}
+                      </Button>
+                    </View>
+                  )}
+
+                  {selectedIsImage && (
+                    <View className='designer__upload-box'>
+                      <Button className='btn btn--ghost designer__upload-btn' onClick={() => chooseAndUploadImage(selectedId as 'avatar' | 'logo')}>
+                        上传{FIELD_LABELS[selectedId]}
+                      </Button>
+                    </View>
+                  )}
+
+                  <View className='row--between designer__visible-row'>
+                    <Text className='designer__format-label'>在卡片显示</Text>
+                    <Switch
+                      checked={!selectedItem?.hidden}
+                      color='#254876'
+                      onChange={(e) => updateSelected({ hidden: !e.detail.value })}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+
+            <View className='designer__panel pt-glass'>
+              <View className='row--between designer__panel-head' onClick={() => { setPendingPalette(grid.palette); setSheet('palette') }}>
+                <Text className='designer__panel-title'>颜色台 · NFC 贴纸</Text>
+                <Text className='designer__ai-link'>{PRINT_PALETTES[grid.palette].name} ›</Text>
+              </View>
+              <View className='row--between designer__visible-row'>
+                <Text className='designer__format-label'>显示 NFC 贴纸示意</Text>
+                <Switch
+                  checked={grid.show_nfc_sticker}
+                  color='#254876'
+                  onChange={(e) => setGrid((prev) => ({ ...prev, show_nfc_sticker: e.detail.value }))}
+                />
+              </View>
+            </View>
+          </>
+        ) : (
+          freeArtwork && (
+            <FreeArtworkEditor
+              artwork={freeArtwork}
+              template={template}
+              profileName={profileName}
+              onChange={setFreeArtwork}
+            />
+          )
         )}
+
+        <View className='designer__actions'>
+          <Button className='btn btn--ghost designer__action-btn' disabled={saving} onClick={() => handleSave()}>
+            {saving ? '保存中…' : '保存草稿'}
+          </Button>
+          <Button className='pt-btn-primary designer__action-btn' disabled={checking} onClick={openPreview}>
+            预览与预检
+          </Button>
+        </View>
       </View>
+
+      {sheet && (
+        <View className='designer__modal-mask' onClick={() => setSheet(null)}>
+          <View className='designer__sheet' onClick={(e) => e.stopPropagation()}>
+            <View className='designer__sheet-head'>
+              <Text className='designer__sheet-title'>
+                {sheet === 'palette' && '颜色台 · 10 套预设'}
+                {sheet === 'ai-layout' && 'AI 排版建议 · 本地演示'}
+                {sheet === 'preview' && '实体预览与预检'}
+                {sheet === 'order' && '选择材质与数量'}
+              </Text>
+              <Text className='designer__sheet-close' onClick={() => setSheet(null)}>关闭</Text>
+            </View>
+
+            <ScrollView scrollY className='designer__sheet-body'>
+              {sheet === 'palette' && (
+                <View>
+                  <Text className='designer__sheet-hint'>第一色为卡底色，第二色为文字色，第三色为强调色（可预览为 NFC 贴纸）。</Text>
+                  <View className='designer__palette-grid'>
+                    {PRINT_PALETTES.map((p, idx) => (
+                      <View
+                        key={p.name}
+                        className={`designer__palette-item ${pendingPalette === idx ? 'designer__palette-item--active' : ''}`}
+                        onClick={() => { setPendingPalette(idx); setPaletteTip('') }}
+                      >
+                        <View className='designer__palette-paper' style={{ background: p.paper, color: p.ink }}>
+                          Aa
+                        </View>
+                        <View className='designer__palette-meta'>
+                          <Text>{p.name}</Text>
+                          <View className='designer__palette-dots'>
+                            {[p.paper, p.ink, p.accent].map((c) => (
+                              <View key={c} className='designer__palette-dot' style={{ background: c }} />
+                            ))}
+                          </View>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                  <View className='designer__palette-preview' style={{ background: PRINT_PALETTES[pendingPalette].paper, color: PRINT_PALETTES[pendingPalette].ink }}>
+                    <Text>卡底与文字预览 · <Text className='designer__palette-preview-name'>{profileName}</Text></Text>
+                    <View className='designer__palette-sticker' style={{ background: PRINT_PALETTES[pendingPalette].accent }}>NFC 贴纸示意</View>
+                  </View>
+                  {!!paletteTip && <Text className='designer__palette-tip'>{paletteTip}</Text>}
+                  <View className='designer__palette-tools'>
+                    <Button className='btn btn--ghost designer__tool-btn' onClick={() => setGrid((prev) => ({ ...prev, show_nfc_sticker: !prev.show_nfc_sticker }))}>
+                      {grid.show_nfc_sticker ? '隐藏 NFC 贴纸示意' : '显示 NFC 贴纸示意'}
+                    </Button>
+                    <Button
+                      className='btn btn--ghost designer__tool-btn'
+                      onClick={() => {
+                        const rec = recommendPalette(grid.requirements, assets)
+                        setPendingPalette(rec.index)
+                        setPaletteTip(`AI 推荐：${rec.reason}（本地规则演示）`)
+                      }}
+                    >
+                      AI 推荐配色
+                    </Button>
+                  </View>
+                  <Button
+                    className='pt-btn-primary'
+                    onClick={() => { setGrid((prev) => ({ ...prev, palette: pendingPalette })); setSheet(null) }}
+                  >
+                    应用配色
+                  </Button>
+                </View>
+              )}
+
+              {sheet === 'ai-layout' && (
+                <View>
+                  <Text className='designer__sheet-hint'>描述使用场景与想突出的平台，本地规则会生成正面排版建议。</Text>
+                  <Textarea
+                    className='designer__ai-textarea'
+                    placeholder='例如：创意市集，突出小红书，微信二维码放背面'
+                    value={aiRequest}
+                    onInput={(e) => setAiRequest(e.detail.value)}
+                  />
+                  <Button className='pt-btn-primary' onClick={handleAiLayout}>应用到正面</Button>
+                </View>
+              )}
+
+              {sheet === 'preview' && (
+                <View>
+                  <View className='designer__side-bar designer__side-bar--center'>
+                    <View className={`designer__side-pill ${previewSide === 'front' ? 'designer__side-pill--active' : ''}`} onClick={() => setPreviewSide('front')}>正面</View>
+                    <View className={`designer__side-pill ${previewSide === 'back' ? 'designer__side-pill--active' : ''}`} onClick={() => setPreviewSide('back')}>背面</View>
+                  </View>
+                  <View className='designer__preview-stage'>
+                    {isGridArtwork(artwork) ? (
+                      <GridCardView artwork={artwork} side={previewSide} assets={assets} stageId='print-grid-preview' />
+                    ) : (
+                      <Text className='designer__sheet-hint'>自由图层设计稿（{artworkDisplayName(artwork)}），请返回编辑器查看画布。</Text>
+                    )}
+                  </View>
+                  {grid.requirements.use && (
+                    <View className='designer__req-note'>用途：{grid.requirements.use} · 预算：{grid.requirements.budget || '未填'} · 纸张：{grid.requirements.paper}</View>
+                  )}
+                  <View className='designer__precheck-list'>
+                    {previewItems.map((item, idx) => {
+                      const isOk = item.level === 'ok' || item.level === 'pass'
+                      return (
+                        <View key={idx} className={`designer__check designer__check--${isOk ? 'ok' : item.level}`}>
+                          <Text className='designer__check-badge'>{isOk ? '通过' : item.level === 'warning' ? '提醒' : '拦截'}</Text>
+                          <View className='designer__check-body'>
+                            <Text className='designer__check-item'>{item.item}</Text>
+                            <Text className='designer__check-msg'>{item.message}</Text>
+                          </View>
+                        </View>
+                      )
+                    })}
+                  </View>
+                  {blockedByError && (
+                    <Text className='designer__blocked-tip'>存在红色拦截项，请返回编辑修复后再下单。</Text>
+                  )}
+                  <Button
+                    className={`pt-btn-primary ${blockedByError ? 'btn--disabled' : ''}`}
+                    disabled={blockedByError}
+                    onClick={async () => {
+                      const id = await handleSave(true)
+                      if (id) setSheet('order')
+                    }}
+                  >
+                    保存并准备下单
+                  </Button>
+                </View>
+              )}
+
+              {sheet === 'order' && (
+                <View>
+                  <View className='designer__order-skus'>
+                    {[
+                      { id: 'pvc-frost', label: '磨砂半透碰头卡', desc: '磨砂质感，NTAG213 芯片' },
+                      { id: 'pvc-clear', label: '高透 PVC 碰头卡', desc: '高透明基材，NTAG213 芯片' },
+                    ].map((opt) => (
+                      <View
+                        key={opt.id}
+                        className={`designer__order-sku ${skuId === opt.id ? 'designer__order-sku--active' : ''}`}
+                        onClick={() => setSkuId(opt.id)}
+                      >
+                        <Text className='designer__order-sku-name'>{opt.label}</Text>
+                        <Text className='designer__order-sku-desc'>{opt.desc}</Text>
+                      </View>
+                    ))}
+                  </View>
+                  <View className='row--between designer__order-qty'>
+                    <Text>数量（1–9999）</Text>
+                    <View className='row'>
+                      <Button className='btn btn--ghost designer__qty-btn' onClick={() => setQty(Math.max(1, qty - 1))}>-</Button>
+                      <Input
+                        className='designer__qty-input'
+                        type='number'
+                        value={String(qty)}
+                        onInput={(e) => setQty(clampNumber(Number(e.detail.value) || 1, 1, 9999))}
+                      />
+                      <Button className='btn btn--ghost designer__qty-btn' onClick={() => setQty(Math.min(9999, qty + 1))}>+</Button>
+                    </View>
+                  </View>
+                  <Button
+                    className='pt-btn-primary'
+                    onClick={() => {
+                      Taro.navigateTo({
+                        url: `/pages/order-confirm/index?designId=${designId}&templateId=${templateId}&sku=${skuId}&qty=${qty}`,
+                      })
+                    }}
+                  >
+                    去填写收货地址
+                  </Button>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      )}
     </ThemeRoot>
   )
-}
-
-function layerTypeName(type: string): string {
-  return { text: '文字', image: '图片', qrcode: '二维码', nfc: 'NFC 标记' }[type] || '图层'
 }

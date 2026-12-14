@@ -9,6 +9,30 @@
     line-height: 1.8;
   }
 
+  &__appearance,
+  &__themes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16rpx;
+    margin-top: 20rpx;
+  }
+
+  &__chip {
+    padding: 12rpx 28rpx;
+    border-radius: 24rpx;
+    border: 1rpx solid var(--border);
+    background: var(--surface);
+    color: var(--supporting);
+    font-size: var(--font-sm);
+
+    &--active {
+      border-color: var(--tab-edge);
+      background: linear-gradient(180deg, var(--tab-top), var(--tab-bottom));
+      color: var(--tab-ink);
+      font-weight: 600;
+    }
+  }
+
   &__footer {
     margin: 40rpx 24rpx;
   }

@@ -1,0 +1,139 @@
+.card-detail {
+  padding: 16rpx 0 calc(48rpx + env(safe-area-inset-bottom));
+
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    gap: 24rpx;
+  }
+
+  &__status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8rpx 32rpx 20rpx;
+  }
+
+  &__tags {
+    display: flex;
+    gap: 10rpx;
+  }
+
+  &__tag {
+    padding: 6rpx 14rpx;
+    border-radius: 16rpx;
+    font-size: 20rpx;
+    color: var(--supporting);
+    background: var(--glass-tint);
+    border: 1rpx solid var(--border);
+
+    &--active {
+      background: var(--cta);
+      color: var(--on-cta);
+      border-color: var(--cta);
+    }
+  }
+
+  &__theme {
+    font-size: var(--font-xs);
+    color: var(--secondary);
+  }
+
+  &__stage {
+    padding: 0 24rpx;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 12rpx;
+    margin: 28rpx 24rpx 0;
+  }
+
+  &__action {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8rpx;
+    height: 88rpx;
+    line-height: 88rpx;
+    padding: 0 12rpx;
+    margin: 0;
+    border-radius: 18rpx;
+    background: var(--surface);
+    border: 1rpx solid var(--border);
+    color: var(--text);
+    font-size: 24rpx;
+
+    &::after {
+      border: none;
+    }
+
+    &--primary {
+      background: #254876;
+      border-color: #254876;
+      color: #fff;
+      font-weight: 600;
+    }
+  }
+
+  &__panel {
+    margin: 24rpx 24rpx 0;
+    padding: 24rpx;
+  }
+
+  &__panel-title {
+    display: block;
+    margin-bottom: 12rpx;
+    font-size: var(--font-md);
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  &__meta-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24rpx;
+    padding: 18rpx 0;
+    border-bottom: 1rpx solid var(--border);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  &__meta-label {
+    flex-shrink: 0;
+    font-size: var(--font-sm);
+    color: var(--supporting);
+  }
+
+  &__meta-value {
+    flex: 1;
+    text-align: right;
+    font-size: var(--font-sm);
+    line-height: 1.6;
+    color: var(--text);
+    word-break: break-all;
+
+    &--empty {
+      color: var(--secondary);
+    }
+  }
+
+  &__delete {
+    margin: 32rpx 24rpx 0;
+    height: 84rpx;
+    line-height: 84rpx;
+    border-radius: 18rpx;
+    background: transparent;
+    border: 1rpx solid rgba(220, 38, 38, 0.35);
+    color: #dc2626;
+    font-size: var(--font-sm);
+
+    &::after {
+      border: none;
+    }
+  }
+}

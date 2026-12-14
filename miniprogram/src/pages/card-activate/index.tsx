@@ -69,7 +69,7 @@ export default function CardActivatePage() {
         {/* ADR-008：出厂透卡已自动绑定名片，本页仅用于绑定早期空白卡 */}
         <View className='card'>
           <Text className='text-secondary activate-page__notice'>
-            出厂的透卡已自动绑定名片，无需手动激活；此入口用于绑定早期空白卡。
+            出厂的碰头卡已自动绑定名片，无需手动激活；此入口用于绑定早期空白卡。
           </Text>
         </View>
 

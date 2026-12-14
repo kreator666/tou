@@ -8,9 +8,11 @@ import com.tou.server.common.mybatis.JsonbTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 /**
- * 设计稿：artwork JSONB 存正反面图层；proof_status 待预检/通过/驳回
+ * 设计稿：artwork JSONB 存正反面图层（V7 网格或旧 mm 自由图层）；proof_status 待预检/通过/驳回
  */
 @Data
 @TableName(value = "card_design", autoResultMap = true)
@@ -31,4 +33,7 @@ public class CardDesign {
     private String rejectReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    /** 保存时同步返回的服务端预检结果（非数据库字段） */
+    @TableField(exist = false)
+    private List<Map<String, Object>> precheck;
 }

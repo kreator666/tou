@@ -1,0 +1,128 @@
+.b2-badge {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+
+  &__stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 18%;
+  }
+
+  &__layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  &--play .b2-piece {
+    animation: b2-join 700ms cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay) both;
+  }
+
+  &--play .b2-enclosure {
+    animation: b2-frame 1200ms ease both;
+  }
+
+  &--play .b2-sheen {
+    animation: b2-glide 510ms ease 770ms both;
+  }
+
+  &--play .b2-sweep {
+    animation: b2-sweep 560ms ease 760ms both;
+  }
+}
+
+.b2-grain {
+  position: absolute;
+  inset: 12%;
+  border-radius: 14%;
+  background-repeat: repeat;
+  background-size: 96px 96px;
+  mix-blend-mode: soft-light;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.b2-sweep {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -60%;
+  width: 42%;
+  transform: skewX(-22deg);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 244, 215, 0) 0%,
+    rgba(255, 244, 215, 0.55) 50%,
+    rgba(255, 244, 215, 0) 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes b2-join {
+  from {
+    transform: translate(var(--dx), var(--dy));
+    opacity: 0;
+  }
+  to {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes b2-frame {
+  0% {
+    opacity: 0.08;
+  }
+  54% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes b2-glide {
+  0% {
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes b2-sweep {
+  0% {
+    left: -60%;
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  100% {
+    left: 120%;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b2-badge--play .b2-piece,
+  .b2-badge--play .b2-enclosure,
+  .b2-badge--play .b2-sheen,
+  .b2-badge--play .b2-sweep {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .b2-badge--play .b2-sweep,
+  .b2-badge--play .b2-sheen {
+    display: none;
+  }
+}

@@ -1,17 +1,17 @@
-// 登录页：验证码登录（mock 固定 123456）/ 密码登录 / 注册（手机号或邮箱，ADR-010）；
-// 微信一键登录与绑定留 TODO（需真实小程序资质，openid 槽位已留）
+// 登录页：微信小程序一键登录 / 密码登录 / 注册（手机号或邮箱，ADR-010）
 import { View, Text, Input, Button } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { useState } from 'react'
-import { sendSmsCode, loginBySms, register, loginByPassword } from '@/api/auth'
+import { register, loginByPassword } from '@/api/auth'
+import { getPublicConfig } from '@/api/order'
 import { setToken } from '@/api/request'
 import ThemeRoot from '@/components/ThemeRoot'
+import { IS_WECHAT_MINIPROGRAM, wechatLogin } from '@/utils/wechatAuth'
 import './index.scss'
 
-type LoginMode = 'sms' | 'password' | 'register'
+type LoginMode = 'password' | 'register'
 
 const MODES: { key: LoginMode; label: string }[] = [
-  { key: 'sms', label: '验证码登录' },
   { key: 'password', label: '密码登录' },
   { key: 'register', label: '注册' },
 ]
@@ -20,9 +20,10 @@ const MODES: { key: LoginMode; label: string }[] = [
 const ACCOUNT_RE = /^1\d{10}$|^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<LoginMode>('sms')
+  const [mode, setMode] = useState<LoginMode>('password')
+  const [registerEnabled, setRegisterEnabled] = useState(true)
 
-  // 支持 ?mode=sms|password|register 指定初始 tab（落地页注册 CTA 跳 ?mode=register）
+  // 支持 ?mode=password|register 指定初始 tab（落地页注册 CTA 跳 ?mode=register）
   useDidShow(() => {
     let m = Taro.getCurrentInstance().router?.params?.mode
     if (!m && process.env.TARO_ENV === 'h5') {
@@ -32,52 +33,31 @@ export default function LoginPage() {
         new URLSearchParams(h.split('?')[1] || '').get('mode') || undefined
       m = pick(window.location.hash) || pick((window as any).__TOU_ENTRY_HASH__ || '')
     }
-    if (m === 'password' || m === 'register') setMode(m)
+    getPublicConfig()
+      .then((cfg) => {
+        const regOn = cfg.passwordRegisterEnabled !== false
+        setRegisterEnabled(regOn)
+        if (m === 'register' && regOn) setMode('register')
+        else setMode('password')
+      })
+      .catch(() => {})
   })
-  const [phone, setPhone] = useState('')
-  const [code, setCode] = useState('')
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [countdown, setCountdown] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [wechatLoading, setWechatLoading] = useState(false)
 
-  // 发送验证码 + 60s 倒计时
-  const handleSendCode = async () => {
-    if (!/^1\d{10}$/.test(phone)) {
-      Taro.showToast({ title: '请输入正确的手机号', icon: 'none' })
-      return
-    }
-    try {
-      await sendSmsCode(phone)
-      Taro.showToast({ title: '验证码已发送', icon: 'success' })
-      setCountdown(60)
-      const timer = setInterval(() => {
-        setCountdown((c) => {
-          if (c <= 1) clearInterval(timer)
-          return c - 1
-        })
-      }, 1000)
-    } catch {
-      // toast 已在 request 层处理
-    }
-  }
-
-  const handleLogin = async () => {
-    if (!/^1\d{10}$/.test(phone) || !code) {
-      Taro.showToast({ title: '请输入手机号和验证码', icon: 'none' })
-      return
-    }
-    setLoading(true)
-    try {
-      const { token } = await loginBySms(phone, code)
-      setToken(token)
-      Taro.showToast({ title: '登录成功', icon: 'success' })
+  const goAfterLogin = () => {
+    const raw = Taro.getCurrentInstance().router?.params?.redirect
+    const target = raw ? decodeURIComponent(raw) : ''
+    if (target.startsWith('/pages/')) {
+      Taro.redirectTo({
+        url: target,
+        fail: () => Taro.switchTab({ url: '/pages/profile/index' }),
+      })
+    } else {
       Taro.switchTab({ url: '/pages/profile/index' })
-    } catch {
-      // toast 已在 request 层处理
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -92,7 +72,7 @@ export default function LoginPage() {
       const { token } = await loginByPassword(account, password)
       setToken(token)
       Taro.showToast({ title: '登录成功', icon: 'success' })
-      Taro.switchTab({ url: '/pages/profile/index' })
+      goAfterLogin()
     } catch {
       // toast 已在 request 层处理
     } finally {
@@ -119,7 +99,7 @@ export default function LoginPage() {
       const { token } = await register(account, password)
       setToken(token)
       Taro.showToast({ title: '注册成功', icon: 'success' })
-      Taro.switchTab({ url: '/pages/profile/index' })
+      goAfterLogin()
     } catch {
       // toast 已在 request 层处理
     } finally {
@@ -127,80 +107,66 @@ export default function LoginPage() {
     }
   }
 
-  // TODO(微信一键登录)：需已认证小程序资质，接入 Taro.login 拿 code 换 openid 登录；
-  // 绑定已有密码账号一并实现（wechat_openid 槽位已留）
-  const handleWechatLogin = () => {
-    Taro.showToast({ title: '微信一键登录待接入（需小程序资质）', icon: 'none' })
+  // 微信一键登录：Taro.login 获取 code 换 JWT，成功后按 redirect 回跳
+  const handleWechatLogin = async () => {
+    if (wechatLoading) return
+    setWechatLoading(true)
+    try {
+      const ok = await wechatLogin()
+      if (!ok) return
+      Taro.showToast({ title: '登录成功', icon: 'success' })
+      goAfterLogin()
+    } finally {
+      setWechatLoading(false)
+    }
   }
 
-  // 微信一键登录仅小程序端展示；H5 端隐藏（浏览器无微信授权环境）
-  const isWeapp = process.env.TARO_ENV === 'weapp'
+  const isWeapp = IS_WECHAT_MINIPROGRAM
+  const visibleModes = MODES.filter((m) => m.key !== 'register' || registerEnabled)
+  const showOtherModes = !isWeapp || registerEnabled
 
   return (
     <ThemeRoot>
       <View className='login'>
         <View className='login__brand'>
-          <Text className='login__logo'>透</Text>
-          <Text className='login__slogan'>电子名片 × NFC 透卡</Text>
+          <Text className='login__logo'>碰头</Text>
+          <Text className='login__slogan'>信息资产 × 多名片 × 碰头收卡</Text>
         </View>
 
-        <View className='card'>
-          <View className='login__tabs'>
-            {MODES.map((m) => (
-              <View
-                key={m.key}
-                className={`login__tab ${mode === m.key ? 'login__tab--active' : ''}`}
-                onClick={() => setMode(m.key)}
-              >
-                {m.label}
-              </View>
-            ))}
-          </View>
-
-          {mode === 'sms' && (
-            <View>
-              <View className='form-item'>
-                <Text className='form-item__label'>手机号</Text>
-                <Input
-                  className='form-item__input'
-                  type='number'
-                  maxlength={11}
-                  placeholder='请输入手机号'
-                  value={phone}
-                  onInput={(e) => setPhone(e.detail.value)}
-                />
-              </View>
-              <View className='form-item'>
-                <Text className='form-item__label'>验证码</Text>
-                <View className='login__code-row'>
-                  <Input
-                    className='form-item__input login__code-input'
-                    type='number'
-                    maxlength={6}
-                    placeholder='验证码（mock 环境：123456）'
-                    value={code}
-                    onInput={(e) => setCode(e.detail.value)}
-                  />
-                  <Button
-                    className={`btn btn--ghost login__send-btn ${countdown > 0 ? 'btn--disabled' : ''}`}
-                    disabled={countdown > 0}
-                    onClick={handleSendCode}
-                  >
-                    {countdown > 0 ? `${countdown}s 后重发` : '获取验证码'}
-                  </Button>
-                </View>
-              </View>
-              <Button
-                className={`btn btn--primary ${loading ? 'btn--disabled' : ''}`}
-                disabled={loading}
-                onClick={handleLogin}
-              >
-                {loading ? '登录中…' : '登录'}
-              </Button>
+        <View className='card pt-glass'>
+          {isWeapp && (
+            <Button
+              className={`btn login__wechat ${wechatLoading ? 'btn--disabled' : ''}`}
+              disabled={wechatLoading}
+              loading={wechatLoading}
+              onClick={handleWechatLogin}
+            >
+              {wechatLoading ? '登录中…' : '微信一键登录'}
+            </Button>
+          )}
+          {isWeapp && showOtherModes && (
+            <View className='login__divider'>
+              <View className='login__divider-line' />
+              <Text className='login__divider-text'>其他登录方式</Text>
+              <View className='login__divider-line' />
             </View>
           )}
 
-          {mode === 'password' && (
+          {showOtherModes && (
+            <View className='login__tabs'>
+              {visibleModes.map((m) => (
+                <View
+                  key={m.key}
+                  className={`login__tab ${mode === m.key ? 'login__tab--active' : ''}`}
+                  onClick={() => setMode(m.key)}
+                >
+                  {m.label}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {showOtherModes && mode === 'password' && (
             <View>
               <View className='form-item'>
                 <Text className='form-item__label'>账号</Text>
@@ -233,7 +199,7 @@ export default function LoginPage() {
             </View>
           )}
 
-          {mode === 'register' && (
+          {showOtherModes && mode === 'register' && registerEnabled && (
             <View>
               <View className='form-item'>
                 <Text className='form-item__label'>账号</Text>
@@ -277,15 +243,9 @@ export default function LoginPage() {
               <Text className='login__h5-tip'>注册即登录；微信绑定将在小程序上线后开放</Text>
             </View>
           )}
-
-          {isWeapp && (
-            <Button className='btn btn--ghost login__wechat' onClick={handleWechatLogin}>
-              微信一键登录
-            </Button>
-          )}
         </View>
         {!isWeapp && mode !== 'register' && (
-          <Text className='login__h5-tip'>微信一键登录请在微信小程序中使用</Text>
+          <Text className='login__h5-tip'>微信一键登录与 NFC 收卡请在微信小程序中使用</Text>
         )}
       </View>
     </ThemeRoot>

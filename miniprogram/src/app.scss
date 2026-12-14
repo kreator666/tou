@@ -4,6 +4,15 @@ page {
   font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
 }
 
+/* 小程序原生 input 默认高度仅约 44rpx，必须显式指定高度与行高，避免被 padding 挤压成半高 */
+input {
+  height: 84rpx;
+  min-height: 84rpx;
+  line-height: 48rpx;
+  font-size: var(--font-md);
+  box-sizing: border-box;
+}
+
 /* ---- 通用卡片 ---- */
 .card {
   background: var(--color-card-bg);
@@ -61,10 +70,14 @@ page {
   }
 
   &__input {
+    height: 84rpx;
+    min-height: 84rpx;
+    line-height: 48rpx;
+    padding: 0 24rpx;
     background: var(--color-bg);
     border-radius: var(--radius-md);
-    padding: 20rpx 24rpx;
     font-size: var(--font-md);
+    color: var(--color-text);
     width: 100%;
     box-sizing: border-box;
   }
@@ -92,9 +105,63 @@ page {
 }
 
 /* ---- H5 端 tabBar 微调 ---- */
-/* 纯文字 tabBar（无 iconPath）时，Taro h5 会渲染空 <img> 占位框，隐藏之；
-   weui-tabbar__icon 类名仅存在于 H5 端，不影响小程序 */
+/* 自定义悬浮 tabBar 启用后，隐藏 Taro H5 默认渲染的 tabbar 占位容器 */
+.taro-tabbar__tabbar,
 .weui-tabbar__icon[src=''],
 .weui-tabbar__icon:not([src]) {
   display: none;
+}
+
+/* ---- Atmospheric Glass V2.3 通用组件类 ---- */
+/* 悬浮玻璃容器：1px 内反光边线 + 半透明填充 + 12px 圆角 */
+.pt-glass {
+  background: var(--glass-tint);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 24rpx;
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.28), var(--shadow-card);
+  backdrop-filter: blur(24rpx);
+  -webkit-backdrop-filter: blur(24rpx);
+}
+
+.theme-glass-night .pt-glass,
+.theme-member-night .pt-glass {
+  box-shadow: inset 0 1rpx 0 rgba(255, 255, 255, 0.1), var(--shadow-card);
+}
+
+/* 主按钮：48px 高（96rpx）、12px 圆角（24rpx）、#254876 白字 15px 粗体 */
+.pt-btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  height: 96rpx;
+  padding: 0 32rpx;
+  border-radius: 24rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.24);
+  background: #254876;
+  color: #FFFFFF;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  box-shadow: 0 6rpx 16rpx rgba(37, 72, 118, 0.18);
+
+  &::after {
+    border: none;
+  }
+}
+
+.theme-glass-night .pt-btn-primary,
+.theme-member-night .pt-btn-primary {
+  background: var(--cta);
+  color: var(--on-cta);
+  border-color: var(--tab-edge);
+}
+
+/* Tab 页底部为悬浮玻璃导航预留空间（含 iPhone 底部安全区） */
+.pt-tab-page {
+  padding-bottom: calc(176rpx + env(safe-area-inset-bottom));
 }

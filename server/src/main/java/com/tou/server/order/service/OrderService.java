@@ -222,13 +222,21 @@ public class OrderService {
         return order;
     }
 
-    /** 设计快照：支付后冻结，禁止改稿（PRD 6.5） */
+    /** 设计快照：支付后冻结，禁止改稿（PRD 6.5）；网格模式的 orientation/kind 冗余至快照顶层便于制卡读取 */
+    @SuppressWarnings("unchecked")
     private String buildDesignSnapshot(CardDesign design) {
         try {
+            Map<String, Object> artwork = objectMapper.readValue(design.getArtwork(), Map.class);
             Map<String, Object> snapshot = new LinkedHashMap<>();
             snapshot.put("design_id", design.getDesignId());
             snapshot.put("template_id", design.getTemplateId());
-            snapshot.put("artwork", objectMapper.readValue(design.getArtwork(), Map.class));
+            snapshot.put("artwork", artwork);
+            if (artwork.get("orientation") != null) {
+                snapshot.put("orientation", artwork.get("orientation"));
+            }
+            if (artwork.get("kind") != null) {
+                snapshot.put("kind", artwork.get("kind"));
+            }
             return objectMapper.writeValueAsString(snapshot);
         } catch (Exception e) {
             throw new BizException(500, "设计快照生成失败");

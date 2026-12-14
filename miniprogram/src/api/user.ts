@@ -1,6 +1,6 @@
 // 用户接口
 import { request } from './request'
-import { ThemeInfo, User } from './types'
+import { HomepageInfo, IdentityAssets, ThemeInfo, User } from './types'
 
 /** 当前用户信息 */
 export function getMyInfo(): Promise<User> {
@@ -15,24 +15,44 @@ export function getThemes(): Promise<ThemeInfo[]> {
 let themeIdCache: Record<string, number> | null = null
 
 /**
- * 同步主题偏好（ADR/PRD 主题体系）。
- * 入参为本地主题 code（business / minimal-tech），服务端契约为数值 theme_id，
- * 这里先查 /api/themes 按 code 映射后再同步；查不到则跳过（静默容错）。
+ * 同步主题偏好。
+ * 优先下发 V7 theme_code；若服务端返回了对应数值 theme_id，一并携带兼容旧版后端。
  */
 export async function updateMyTheme(themeCode: string): Promise<void> {
   if (!themeIdCache) {
-    const list = await getThemes()
-    themeIdCache = {}
-    for (const t of list) {
-      themeIdCache[t.code] = t.theme_id
+    try {
+      const list = await getThemes()
+      themeIdCache = {}
+      for (const t of list) {
+        themeIdCache[t.code] = t.theme_id
+      }
+    } catch {
+      themeIdCache = {}
     }
   }
   const themeId = themeIdCache[themeCode]
-  if (themeId == null) return
   return request({
     url: '/users/me/theme',
     method: 'PUT',
-    data: { theme_id: themeId },
+    data: {
+      theme_code: themeCode,
+      ...(themeId != null ? { theme_id: themeId } : {}),
+    },
     silent: true,
   })
+}
+
+/** 读取公共信息资产 */
+export function getIdentityAssets(): Promise<IdentityAssets> {
+  return request({ url: '/users/me/assets' })
+}
+
+/** 保存公共信息资产 */
+export function updateIdentityAssets(data: IdentityAssets): Promise<IdentityAssets> {
+  return request({ url: '/users/me/assets', method: 'PUT', data })
+}
+
+/** 获取用户唯一公开主页 URL 与 token */
+export function getMyHomepage(): Promise<HomepageInfo> {
+  return request({ url: '/users/me/homepage' })
 }

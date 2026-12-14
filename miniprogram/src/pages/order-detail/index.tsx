@@ -4,6 +4,7 @@ import Taro, { useDidShow } from '@tarojs/taro'
 import { useState } from 'react'
 import { getOrder, mockPayOrder } from '@/api/order'
 import { Order } from '@/api/types'
+import ArtworkThumb from '@/components/ArtworkThumb'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
 import { skuName } from '@/config/skus'
@@ -101,12 +102,7 @@ export default function OrderDetailPage() {
         <View className='card'>
           <Text className='text-title'>设计快照</Text>
           <View className='order-detail__snapshot'>
-            <View
-              className='order-detail__snapshot-thumb'
-              style={{ background: order.design_snapshot?.artwork?.front?.bgColor || '#1B2A4A' }}
-            >
-              <Text className='order-detail__snapshot-text'>透</Text>
-            </View>
+            <ArtworkThumb artwork={order.design_snapshot?.artwork} className='order-detail__snapshot-thumb' />
             <View>
               <Text className='order-detail__sku-name'>{skuName(order.sku)}</Text>
               <Text className='text-secondary order-detail__snapshot-meta'>

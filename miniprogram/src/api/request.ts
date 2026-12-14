@@ -1,7 +1,6 @@
 // 网络层封装：Taro.request + JWT 自动携带 + 响应信封解包 + mock 开关
 import Taro from '@tarojs/taro'
 import { API_BASE, MOCK_ENABLED } from '@/config'
-import { mockRequest } from '@/mock'
 import { ApiEnvelope } from './types'
 
 const TOKEN_KEY = 'tou_token'
@@ -51,6 +50,8 @@ export async function request<T = any>(options: RequestOptions): Promise<T> {
 
   let envelope: ApiEnvelope<T>
   if (MOCK_ENABLED) {
+    // 动态引入 mock，避免真接口构建时把整套 mock 数据打进主包
+    const { mockRequest } = await import('@/mock')
     envelope = await mockRequest<T>({ url, method, data, token })
   } else {
     try {

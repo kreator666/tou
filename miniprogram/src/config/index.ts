@@ -12,10 +12,9 @@ export const API_BASE =
   (process.env.TARO_ENV === 'h5' ? '/api' : 'http://localhost:8080/api')
 
 /**
- * mock 开关：true 时所有接口走 src/mock/ 本地数据，后端未启动也可全功能演示。
- * 联调时置 false（或设环境变量 TARO_APP_MOCK=false）。
+ * mock 开关：默认 false 直连真实后端；仅在显式设 TARO_APP_MOCK=true 时走 src/mock/ 本地 UI 预览数据。
  */
-export const MOCK_ENABLED = process.env.TARO_APP_MOCK !== 'false'
+export const MOCK_ENABLED = process.env.TARO_APP_MOCK === 'true'
 
 /**
  * 分享短链前缀（名片公开落地页，NFC 卡写入的亦是此链接，ADR-008）。

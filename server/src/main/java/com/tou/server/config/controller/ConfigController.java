@@ -1,5 +1,6 @@
 package com.tou.server.config.controller;
 
+import com.tou.server.account.service.AccountService;
 import com.tou.server.common.R;
 import com.tou.server.config.service.ConfigService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,14 +19,17 @@ import java.util.Map;
 public class ConfigController {
 
     private final ConfigService configService;
+    private final AccountService accountService;
 
-    public ConfigController(ConfigService configService) {
+    public ConfigController(ConfigService configService, AccountService accountService) {
         this.configService = configService;
+        this.accountService = accountService;
     }
 
     /**
      * 公开配置（匿名）：
-     * {cardUnitPrice:"39.00", freight:"8.00", aiFreeQuota:3, videoEnabled:false, productionDays:7}
+     * {cardUnitPrice:"39.00", freight:"8.00", aiFreeQuota:3, videoEnabled:false, productionDays:7,
+     *  smsLoginEnabled:true, passwordRegisterEnabled:true}
      */
     @GetMapping("/public")
     public R<Map<String, Object>> publicConfig() {
@@ -35,6 +39,8 @@ public class ConfigController {
         data.put("aiFreeQuota", configService.getInt("ai_free_quota", 3));
         data.put("videoEnabled", configService.getBool("video_enabled", false));
         data.put("productionDays", configService.getInt("production_days", 7));
+        data.put("smsLoginEnabled", false);
+        data.put("passwordRegisterEnabled", accountService.isPasswordRegisterEnabled());
         return R.ok(data);
     }
 }

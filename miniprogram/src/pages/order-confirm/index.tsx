@@ -8,6 +8,7 @@ import { Address, Order, PublicConfig } from '@/api/types'
 import ThemeRoot from '@/components/ThemeRoot'
 import { SKU_OPTIONS } from '@/config/skus'
 import { requireAuth } from '@/utils/auth'
+import { clampNumber } from '@/utils/cardLayout'
 import { formatYuan } from '@/utils/format'
 import './index.scss'
 
@@ -28,7 +29,11 @@ export default function OrderConfirmPage() {
     setTemplateId(params.templateId || '')
     const cfg = await getPublicConfig()
     setConfig(cfg)
-    setSkuId(SKU_OPTIONS[0]?.sku_id || '')
+    const initSku = SKU_OPTIONS.some((s) => s.sku_id === params.sku)
+      ? params.sku!
+      : SKU_OPTIONS[0]?.sku_id || ''
+    setSkuId(initSku)
+    setQty(clampNumber(Number(params.qty) || 1, 1, 9999))
   })
 
   // 服务端按 cardUnitPrice × qty + freight 计价（ADR-005），此处仅作展示
@@ -105,13 +110,18 @@ export default function OrderConfirmPage() {
             </View>
           ))}
           <View className='row--between order-confirm__qty'>
-            <Text>数量</Text>
+            <Text>数量（1–9999）</Text>
             <View className='row'>
               <Button className='btn btn--ghost order-confirm__step' onClick={() => setQty(Math.max(1, qty - 1))}>
                 -
               </Button>
-              <Text className='order-confirm__qty-num'>{qty}</Text>
-              <Button className='btn btn--ghost order-confirm__step' onClick={() => setQty(Math.min(99, qty + 1))}>
+              <Input
+                className='order-confirm__qty-input'
+                type='number'
+                value={String(qty)}
+                onInput={(e) => setQty(clampNumber(Number(e.detail.value) || 1, 1, 9999))}
+              />
+              <Button className='btn btn--ghost order-confirm__step' onClick={() => setQty(Math.min(9999, qty + 1))}>
                 +
               </Button>
             </View>

@@ -26,6 +26,10 @@ export interface User {
   avatar?: string
   /** 服务端主题偏好（theme 表数值 ID，与本地主题 code 的映射见 api/user.ts） */
   theme_id: number | null
+  /** V7 主题 code：glass-day / glass-night / member-day / member-night */
+  theme_code?: string
+  /** 用户级唯一公开主页 token（22 位 base62） */
+  public_token?: string
   role: string
   status: string
 }
@@ -94,7 +98,162 @@ export interface Profile {
   /** 动态展示区配置（ADR-009），null=未配置按 canvas 渲染 */
   dynamic_config?: DynamicConfig | null
   is_default: boolean
+  /** 是否当前使用名片（每用户唯一） */
+  is_active?: boolean
+  /** 卡面方向：竖版 54×85mm / 横版 85×54mm */
+  orientation?: CardOrientation
+  layout_mode?: CardLayoutMode
+  layout_preset?: CardLayoutPreset
+  /** V7 动态主题标识（flow / spectrum / plasma 等 10 款） */
+  theme_key?: string
+  surface_config?: SurfaceConfig | null
+  layout_items?: LayoutItem[]
+  avatar_config?: AvatarConfig | null
+  show_prefixes?: boolean
+  /** 公开主页/分享默认展示字段白名单（默认 ["name","role"]） */
+  share_fields?: string[]
+  back_art?: BackArt | null
+  /** 微信二维码图片（打印网格卡背资产） */
+  wechat_qr?: string
   updated_at: string
+}
+
+export type CardOrientation = 'portrait' | 'landscape'
+export type CardLayoutMode = 'free' | 'grid'
+export type CardLayoutPreset =
+  | 'oversized'
+  | 'asymmetric'
+  | 'modular'
+  | 'minimal'
+  | 'editorial'
+  | 'centered'
+
+export interface SurfaceConfig {
+  style: 'motion' | 'frosted'
+  /** 表面磨砂强度 0-100 */
+  strength: number
+  color?: string
+}
+
+export interface LayoutItem {
+  id: string
+  field: string | null
+  text?: string
+  x: number
+  y: number
+  w: number
+  h: number
+  size: number
+  hidden?: boolean
+  cells?: number[]
+  grid_w?: number
+  grid_h?: number
+  /** 客户端标记：是否被手动拖动/放置过（切换母版时用于确认与撤销） */
+  moved?: boolean
+}
+
+/** 我的动态名片模板（本地 Mock 存储） */
+export interface CardTemplate {
+  id: string
+  name: string
+  layout_preset: CardLayoutPreset
+  layout_mode: CardLayoutMode
+  theme_key: string
+  surface_config?: SurfaceConfig | null
+  layout_items: LayoutItem[]
+  avatar_config?: AvatarConfig | null
+  show_prefixes: boolean
+  created_at: string
+}
+
+export interface AvatarConfig {
+  visible: boolean
+  position: 'tl' | 'tr' | 'bl' | 'br' | 'custom'
+  x?: number
+  y?: number
+}
+
+export interface BackArt {
+  type: 'portfolio' | 'logo' | 'photo'
+  media_url: string
+  title: string
+}
+
+/** 公共信息资产（GET/PUT /users/me/assets） */
+export interface IdentityAssets {
+  name: string
+  role: string
+  org: string
+  bio: string
+  phone: string
+  wechat: string
+  email: string
+  douyin: string
+  red: string
+  website: string
+  avatar: string
+  brand_logo: string
+  /** 微信二维码图片（用于实体打印卡背） */
+  wechat_qr?: string
+}
+
+/** 用户唯一公开主页（GET /users/me/homepage） */
+export interface HomepageInfo {
+  public_token: string
+  url: string
+  path?: string
+  profile_id?: number | null
+}
+
+/** 名片夹收到的名片快照（saved_card） */
+export interface ReceivedCard {
+  id: number
+  owner_user_id: number
+  source_user_id?: number | null
+  source_token: string
+  share_id?: string | null
+  snapshot: Record<string, any>
+  created_at: string
+}
+
+export interface SaveReceivedCardPayload {
+  /** 分享标识（用户唯一主页 token / 名片 token / 实体卡 token），对应后端 body.token */
+  token?: string
+  source_token?: string
+  share_id?: string
+  snapshot?: Record<string, any>
+}
+
+/** 公开解析 GET /p/{token} 返回的驼峰名片视图（后端已按 share_fields 与 visibility 过滤） */
+export interface PublicCardProfile {
+  displayName?: string | null
+  name?: string | null
+  title?: string | null
+  role?: string | null
+  company?: string | null
+  org?: string | null
+  bio?: string | null
+  avatar?: string | null
+  contacts?: ContactItem[]
+}
+
+export interface PublicCardData {
+  profile: PublicCardProfile
+  cardStatus: string
+  themeToken?: { name: string; vars: Record<string, string> } | null
+  animConfig?: unknown
+  dynamicConfig?: DynamicConfig | null
+  orientation?: CardOrientation
+  layoutMode?: CardLayoutMode
+  layoutPreset?: CardLayoutPreset
+  themeKey?: string
+  surfaceConfig?: SurfaceConfig | null
+  layoutItems?: LayoutItem[] | null
+  avatarConfig?: AvatarConfig | null
+  showPrefixes?: boolean
+  backArt?: BackArt | null
+  ownerUserToken?: string | null
+  shareFields?: string[] | null
 }
 
 /** 透卡模板（server template 表，SNAKE_CASE） */
@@ -138,11 +297,60 @@ export interface DesignSide {
   bgSeedText?: string
 }
 
-/** 设计稿 artwork JSON（正反面） */
-export interface Artwork {
+/** 制卡需求（随打印网格设计稿保存并进入订单快照） */
+export interface PrintRequirements {
+  use: string
+  budget: string
+  /** 未选 / 细纹 / 哑光 / 高白 */
+  paper: string
+  reference: string
+}
+
+export type GridDirection = 'horizontal' | 'vertical'
+export type GridMarker = 'icon' | 'prefix' | 'plain'
+
+/** 打印网格字段块：竖版 4×10 / 横版 10×4，行优先索引 */
+export interface GridItem {
+  id: string
+  cells: number[]
+  w: number
+  h: number
+  direction: GridDirection
+  /** 字号 10-20px，姓名默认 16，其余默认 12 */
+  size?: number
+  /** 标记方式：icon=图标+内容 / prefix=文字前缀+内容 / plain=仅内容（姓名固定 plain） */
+  marker?: GridMarker
+  /** 覆盖公共信息资产的文字；为空时读取信息资产 */
+  text?: string
+  /** 头像 / Logo 等图片字段的已上传图片地址 */
+  image?: string
+  hidden?: boolean
+}
+
+/** 打印网格 artwork（kind='grid'） */
+export interface GridArtwork {
+  kind: 'grid'
+  orientation: CardOrientation
+  /** 10 套预设配色索引 0-9 */
+  palette: number
+  show_nfc_sticker: boolean
+  requirements: PrintRequirements
+  template_series?: string
+  /** 真实微信二维码图片地址（data URI / 上传后的 URL） */
+  qr_image?: string
+  front: GridItem[]
+  back: GridItem[]
+}
+
+/** 自由图层 artwork（mm 坐标系，兼容旧版设计稿） */
+export interface FreeArtwork {
+  kind?: 'free'
   front: DesignSide
   back: DesignSide
 }
+
+/** 设计稿 artwork JSON（打印网格或自由图层双模式并存） */
+export type Artwork = GridArtwork | FreeArtwork
 
 /**
  * 设计稿（server card_design 实体直出）。
@@ -156,11 +364,12 @@ export interface Design {
   proof_status: string
   reject_reason?: string | null
   created_at: string
+  updated_at?: string
 }
 
-/** 预检结果项 */
+/** 预检结果项（V7 网格契约 ok|warning|error，兼容自由图层旧契约 pass|warning|error） */
 export interface PrecheckItem {
-  level: 'pass' | 'warning' | 'error'
+  level: 'ok' | 'pass' | 'warning' | 'error'
   item: string
   message: string
 }
@@ -174,6 +383,10 @@ export interface PublicConfig {
   aiFreeQuota: number
   videoEnabled: boolean
   productionDays: number // 制作时效（天）
+  /** 是否开放短信验证码登录（生产未接短信服务商时关闭） */
+  smsLoginEnabled?: boolean
+  /** 是否开放无二次验证的密码注册 */
+  passwordRegisterEnabled?: boolean
 }
 
 /** 收货地址 */
@@ -237,7 +450,7 @@ export interface PhysicalCard {
 /** 主题（GET /api/themes，SNAKE_CASE） */
 export interface ThemeInfo {
   theme_id: number
-  code: string // 与本地主题 id 一致：business / minimal-tech
+  code: string // 与本地主题 id 一致：glass-day / glass-night / member-day / member-night
   name: string
   availability: string
 }

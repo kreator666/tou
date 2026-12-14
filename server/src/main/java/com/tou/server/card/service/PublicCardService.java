@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tou.server.account.entity.SysUser;
 import com.tou.server.account.mapper.SysUserMapper;
+import com.tou.server.account.service.AccountService;
 import com.tou.server.card.entity.PhysicalCard;
 import com.tou.server.card.entity.VisitorEvent;
 import com.tou.server.card.mapper.PhysicalCardMapper;
@@ -13,6 +14,7 @@ import com.tou.server.common.BizException;
 import com.tou.server.common.redis.RedisHelper;
 import com.tou.server.media.entity.Media;
 import com.tou.server.media.mapper.MediaMapper;
+import com.tou.server.profile.ProfileSchema;
 import com.tou.server.profile.entity.Profile;
 import com.tou.server.profile.mapper.ProfileMapper;
 import com.tou.server.theme.entity.Theme;
@@ -24,19 +26,21 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 落地页公开数据服务（GET /api/p/{token}）：
- * ADR-008 双解析——先查实体卡 token（按卡状态走），未命中再查名片 token（按 ACTIVE 语义）；
- * Redis 缓存 60s（卡 token 与名片 token 分 key 前缀）；字段级可见性过滤；themeToken 拍平为 CSS 变量。
- * 响应键严格按 H5 契约驼峰：{profile, themeToken, animConfig, cardStatus}
+ * 三级解析——① 实体卡 token（按卡状态）→ ② 用户唯一主页 token（当前名片，无 active 取最新）
+ * → ③ 旧名片 token（按 ACTIVE 语义）；
+ * 按 visibility=private 与 share_fields 白名单双重过滤；Redis 缓存 60s（卡/用户/名片分 key）。
+ * 响应键严格按 H5 契约驼峰。
  */
 @Service
 public class PublicCardService {
 
-    /** 卡 token 缓存前缀 */
     private static final String CACHE_CARD = "tou:p:card:";
-    /** 名片 token 缓存前缀 */
+    private static final String CACHE_USER = AccountService.CACHE_USER_PREFIX;
     private static final String CACHE_PROFILE = "tou:p:profile:";
 
     private final PhysicalCardMapper cardMapper;
@@ -63,15 +67,10 @@ public class PublicCardService {
     }
 
     /**
-     * 名片公开数据：token 不存在抛业务错误。
-     * 解析顺序（ADR-008）：
-     * 1. physical_card.public_token 命中 → 按卡状态（active→ACTIVE / lost→LOST / 其他→INACTIVE）
-     * 2. profile.public_token 命中 → 名片即时可用，直接按 ACTIVE 语义返回
-     * 3. 都未命中 → 404
+     * 名片公开数据：解析顺序 ① physical_card.public_token ② sys_user.public_token ③ profile.public_token。
+     * 均未命中抛 404。
      */
-    @SuppressWarnings("unchecked")
     public Map<String, Object> getCardData(String token) {
-        // 1. 实体卡 token
         PhysicalCard card = cardMapper.selectOne(new LambdaQueryWrapper<PhysicalCard>()
                 .eq(PhysicalCard::getPublicToken, token));
         if (card != null) {
@@ -86,7 +85,24 @@ public class PublicCardService {
             writeCache(cacheKey, data);
             return data;
         }
-        // 2. 名片 token：电子版名片随时可展示分享，不依赖实体卡
+
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getPublicToken, token));
+        if (user != null) {
+            String cacheKey = CACHE_USER + token;
+            Map<String, Object> cached = readCache(cacheKey);
+            if (cached != null) {
+                return cached;
+            }
+            Profile profile = resolveUserProfile(user.getUserId());
+            if (profile == null) {
+                throw new BizException(404, "该用户暂无公开名片");
+            }
+            Map<String, Object> data = buildData(profile, "ACTIVE");
+            writeCache(cacheKey, data);
+            return data;
+        }
+
         Profile profile = profileMapper.selectOne(new LambdaQueryWrapper<Profile>()
                 .eq(Profile::getPublicToken, token));
         if (profile != null) {
@@ -102,25 +118,76 @@ public class PublicCardService {
         throw new BizException(404, "卡片不存在或链接已失效");
     }
 
-    /** 组装落地页数据 */
+    /** 用户当前使用名片：is_active 优先，无 active 取最近更新的一张 */
+    private Profile resolveUserProfile(Long userId) {
+        List<Profile> list = profileMapper.selectList(new LambdaQueryWrapper<Profile>()
+                .eq(Profile::getUserId, userId)
+                .orderByDesc(Profile::getIsActive)
+                .orderByDesc(Profile::getUpdatedAt)
+                .orderByDesc(Profile::getProfileId)
+                .last("LIMIT 1"));
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** 组装落地页数据（驼峰契约） */
     private Map<String, Object> buildData(Profile profile, String cardStatus) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("profile", buildProfileView(profile));
         data.put("themeToken", buildThemeToken(profile));
         data.put("animConfig", buildAnimConfig(profile));
-        // 动态展示区配置（ADR-006 修订）：无配置返回 null
-        data.put("dynamicConfig", buildDynamicConfig(profile));
+        data.put("dynamicConfig", buildJson(profile != null ? profile.getDynamicConfig() : null));
         data.put("cardStatus", cardStatus);
+        data.put("orientation", profile != null ? profile.getOrientation() : "portrait");
+        data.put("layoutMode", profile != null ? profile.getLayoutMode() : "free");
+        data.put("layoutPreset", profile != null ? profile.getLayoutPreset() : "oversized");
+        data.put("themeKey", profile != null ? profile.getThemeKey() : "flow");
+        data.put("surfaceConfig", buildJson(profile != null ? profile.getSurfaceConfig() : null));
+        data.put("layoutItems", buildJson(profile != null ? profile.getLayoutItems() : null));
+        data.put("avatarConfig", buildJson(profile != null ? profile.getAvatarConfig() : null));
+        data.put("showPrefixes", profile != null && Boolean.TRUE.equals(profile.getShowPrefixes()));
+        data.put("backArt", buildJson(profile != null ? profile.getBackArt() : null));
+        data.put("ownerUserToken", resolveOwnerUserToken(profile));
+        data.put("shareFields", resolveShareFields(profile));
         return data;
     }
 
-    /** 动态展示区配置：JSONB 原样下发为对象 */
-    private Object buildDynamicConfig(Profile p) {
-        if (p == null || p.getDynamicConfig() == null || p.getDynamicConfig().isBlank()) {
+    private String resolveOwnerUserToken(Profile profile) {
+        if (profile == null) {
+            return null;
+        }
+        SysUser user = userMapper.selectById(profile.getUserId());
+        return user != null ? user.getPublicToken() : null;
+    }
+
+    /**
+     * 分享白名单：未配置返回 null（不过滤）；配置了则返回规范化后的字段集合（空数组回退默认 ["name","role"]）。
+     */
+    private List<String> resolveShareFields(Profile profile) {
+        if (profile == null || profile.getShareFields() == null || profile.getShareFields().isBlank()) {
+            return null;
+        }
+        List<String> raw = parseStringList(profile.getShareFields());
+        if (raw.isEmpty()) {
+            return ProfileSchema.DEFAULT_SHARE_FIELDS;
+        }
+        return raw.stream().map(PublicCardService::canonicalField).distinct().toList();
+    }
+
+    private Set<String> shareFieldSet(Profile p) {
+        List<String> fields = resolveShareFields(p);
+        return fields == null ? null : Set.copyOf(fields);
+    }
+
+    private static String canonicalField(String field) {
+        return field == null ? "" : ProfileSchema.LEGACY_FIELD_ALIASES.getOrDefault(field, field);
+    }
+
+    private Object buildJson(String json) {
+        if (json == null || json.isBlank()) {
             return null;
         }
         try {
-            return objectMapper.readValue(p.getDynamicConfig(), JsonNode.class);
+            return objectMapper.readValue(json, JsonNode.class);
         } catch (Exception e) {
             return null;
         }
@@ -147,11 +214,12 @@ public class PublicCardService {
         }
     }
 
-    /** 名片视图：private 字段不下发；contacts 按可见性过滤 */
+    /**
+     * 名片视图：先以公共信息资产补齐空字段，再按 visibility=private 与 share_fields 白名单过滤。
+     */
     private Map<String, Object> buildProfileView(Profile p) {
         Map<String, Object> view = new LinkedHashMap<>();
         if (p == null) {
-            // 卡未激活：无名片数据
             view.put("displayName", null);
             view.put("title", null);
             view.put("company", null);
@@ -160,17 +228,24 @@ public class PublicCardService {
             view.put("contacts", List.of());
             return view;
         }
-        // 字段级可见性：visibility JSON 中标记 private 的字段不下发
+        SysUser owner = userMapper.selectById(p.getUserId());
+        Map<String, Object> assets = parseObjMap(owner != null ? owner.getIdentityAssets() : null);
         Map<String, String> visibility = parseMap(p.getVisibility());
-        view.put("displayName", p.getDisplayName());
-        view.put("title", visible(p.getTitle(), visibility.get("title")));
-        view.put("company", visible(p.getCompany(), visibility.get("company")));
-        view.put("bio", visible(p.getBio(), visibility.get("bio")));
-        view.put("avatar", visible(p.getAvatar(), visibility.get("avatar")));
-        // contacts 过滤 visibility=private
+        Set<String> allowed = shareFieldSet(p);
+
+        putScalar(view, allowed, "name", "displayName", "displayName", firstNonBlank(p.getDisplayName(), strVal(assets.get("name"))), null);
+        putScalar(view, allowed, "role", "title", "title", firstNonBlank(p.getTitle(), strVal(assets.get("role"))), visibility.get("title"));
+        putScalar(view, allowed, "org", "company", "company", firstNonBlank(p.getCompany(), strVal(assets.get("org"))), visibility.get("company"));
+        putScalar(view, allowed, "bio", "bio", "bio", firstNonBlank(p.getBio(), strVal(assets.get("bio"))), visibility.get("bio"));
+        putScalar(view, allowed, "avatar", "avatar", "avatar", firstNonBlank(p.getAvatar(), strVal(assets.get("avatar"))), visibility.get("avatar"));
+
         List<Map<String, Object>> contacts = new ArrayList<>();
         for (Map<String, Object> c : parseList(p.getContacts())) {
-            if (!"private".equals(c.get("visibility"))) {
+            if ("private".equals(c.get("visibility"))) {
+                continue;
+            }
+            Object type = c.get("type");
+            if (allowed == null || allowed.contains(canonicalField(type == null ? "" : String.valueOf(type)))) {
                 contacts.add(c);
             }
         }
@@ -178,11 +253,26 @@ public class PublicCardService {
         return view;
     }
 
-    private Object visible(String value, String visibility) {
-        return "private".equals(visibility) ? null : value;
+    private void putScalar(Map<String, Object> view, Set<String> allowed, String field,
+                           String key, String legacyKey, String value, String visibility) {
+        if (allowed != null && !allowed.contains(field)) {
+            return;
+        }
+        view.put(key, "private".equals(visibility) ? null : value);
+        if (!legacyKey.equals(key)) {
+            view.put(legacyKey, "private".equals(visibility) ? null : value);
+        }
     }
 
-    /** 主题 token：{name, vars}——token_config 层级 JSON 拍平为 CSS 变量（--color-primary 等） */
+    private String firstNonBlank(String a, String b) {
+        return a != null && !a.isBlank() ? a : b;
+    }
+
+    private String strVal(Object v) {
+        return v == null ? null : String.valueOf(v);
+    }
+
+    /** 主题 token：{name, vars}——token_config 层级 JSON 拍平为 CSS 变量 */
     private Map<String, Object> buildThemeToken(Profile p) {
         if (p == null) {
             return null;
@@ -211,7 +301,6 @@ public class PublicCardService {
         return token;
     }
 
-    /** 动画配置：取名片 anim 媒体的 anim_config（无则 null，前端降级静态头像） */
     private Object buildAnimConfig(Profile p) {
         if (p == null) {
             return null;
@@ -231,7 +320,6 @@ public class PublicCardService {
         }
     }
 
-    /** 卡状态映射：active→ACTIVE / lost→LOST / 其他→INACTIVE */
     private String mapStatus(String activationStatus) {
         return switch (activationStatus == null ? "" : activationStatus) {
             case "active" -> "ACTIVE";
@@ -240,20 +328,22 @@ public class PublicCardService {
         };
     }
 
-    /** 写访客事件（埋点）：卡 token 与名片 token 均可上报，UA 粗分环境 */
+    /** 写访客事件（埋点）：实体卡 token、用户主页 token、名片 token 均可上报 */
     public void recordEvent(String token, String action, String ua, String ip) {
-        // IP 级频控：防刷埋点（PRD 八 /c/{token} 频控）
         if (!redis.tryAcquire("tou:evt:" + token + ":" + ip, 30, 60)) {
             throw new BizException(429, "操作过于频繁");
         }
-        // ADR-008：卡 token 或名片 token 均视为有效落地页
         Long cardCount = cardMapper.selectCount(new LambdaQueryWrapper<PhysicalCard>()
                 .eq(PhysicalCard::getPublicToken, token));
         if (cardCount == 0) {
-            Long profileCount = profileMapper.selectCount(new LambdaQueryWrapper<Profile>()
-                    .eq(Profile::getPublicToken, token));
-            if (profileCount == 0) {
-                throw new BizException(404, "卡片不存在或链接已失效");
+            Long userCount = userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                    .eq(SysUser::getPublicToken, token));
+            if (userCount == 0) {
+                Long profileCount = profileMapper.selectCount(new LambdaQueryWrapper<Profile>()
+                        .eq(Profile::getPublicToken, token));
+                if (profileCount == 0) {
+                    throw new BizException(404, "卡片不存在或链接已失效");
+                }
             }
         }
         VisitorEvent event = new VisitorEvent();
@@ -264,12 +354,10 @@ public class PublicCardService {
         eventMapper.insert(event);
     }
 
-    /** UA 粗分：微信内 / 浏览器（App 唤起为预留分支） */
     private String parseEnv(String ua) {
         if (ua == null) {
             return "browser";
         }
-        // TODO(App 预留)：检测自有 App UA 标识，分流 App 唤起分支
         return ua.contains("MicroMessenger") ? "wechat" : "browser";
     }
 
@@ -289,7 +377,6 @@ public class PublicCardService {
         }
     }
 
-    /** 解析层级 JSON 为 Map<String,Object>（主题 token_config 用） */
     @SuppressWarnings("unchecked")
     private Map<String, Object> parseObjMap(String json) {
         if (json == null || json.isBlank()) {
@@ -309,6 +396,16 @@ public class PublicCardService {
         }
         try {
             return objectMapper.readValue(json, List.class);
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private List<String> parseStringList(String json) {
+        try {
+            List<Object> list = objectMapper.readValue(json, List.class);
+            return list == null ? List.of()
+                    : list.stream().filter(v -> v != null).map(String::valueOf).collect(Collectors.toList());
         } catch (Exception e) {
             return List.of();
         }

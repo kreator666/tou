@@ -47,9 +47,9 @@ export default function CardsPage() {
         {cards.length === 0 && (
           <View className='card cards-page__empty'>
             <Text className='text-title'>暂无实体卡</Text>
-            <Text className='text-secondary'>定制透卡后即可拥有实体名片</Text>
+            <Text className='text-secondary'>定制碰头卡后即可拥有实体名片</Text>
             <Button className='btn btn--primary' onClick={() => Taro.switchTab({ url: '/pages/workshop/index' })}>
-              去透卡工坊
+              去名片工坊
             </Button>
           </View>
         )}
