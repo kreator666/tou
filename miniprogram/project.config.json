@@ -2,7 +2,7 @@
   "description": "碰头微信小程序（用户端）",
   "miniprogramRoot": "dist/",
   "compileType": "miniprogram",
-  "appid": "wx2b8fe2d536ea4434",
+  "appid": "wx607bd40a0986883b",
   "projectname": "tou-miniprogram",
   "setting": {
     "es6": false,

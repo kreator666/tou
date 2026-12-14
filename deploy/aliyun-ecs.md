@@ -81,7 +81,7 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 ```
 
 ### 2026-12-14 碰头 V7 上线记录
-- 后端升级至 V8~V10（多名片与用户唯一 `public_token`、`saved_card`、`card_template`、微信 openid/unionid 唯一索引、Atmospheric Glass 四主题种子）；`tou-server.env` 配置真实小程序 `wx2b8fe2d536ea4434`。
+- 后端升级至 V8~V10（多名片与用户唯一 `public_token`、`saved_card`、`card_template`、微信 openid/unionid 唯一索引、Atmospheric Glass 四主题种子）；`tou-server.env` 配置真实小程序 `wx607bd40a0986883b`（2026-12-15 更新）。
 - 前端 `h5/` 收敛为纯匿名落地页（新增 `/tou/u/{token}` 唯一主页、Canvas 2D 十款动态背景、调 `/api/p/{token}/scheme` 引导小程序收卡）；`miniprogram` 新增名片夹、动态编辑器、打印网格工坊与会员 UI；个人主体小程序无 Scheme 权限时返回 `no_scheme_permission:true` 优雅降级。
 - 生产库（PostgreSQL 15.19 + Redis）全量冒烟 **PASS=108 FAIL=0**（移除模拟登录后）；同步修复 `comedyclaw.cn` 过期 SSL 证书并补齐 `acme.sh` 自动续期 crontab。
 - 修复小程序原生 `<input>` 默认高度被 padding 挤压成半高的问题（全局及编辑器/登录/数量输入框统一显式 `height` 与 `line-height`）；彻底移除 `123456` 模拟验证码与 Mock 微信登录，前端 `MOCK_ENABLED` 默认改为 `false`。
