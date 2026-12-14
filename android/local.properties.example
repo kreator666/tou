@@ -1,0 +1,3 @@
+## This file is machine-specific. Copy to local.properties and set your SDK path.
+sdk.dir=C\:\\Users\\YOUR_NAME\\AppData\\Local\\Android\\Sdk
+ndk.dir=C\:\\Users\\YOUR_NAME\\AppData\\Local\\Android\\Sdk\\ndk

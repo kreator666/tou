@@ -17,6 +17,7 @@
 | `miniprogram/` | 用户端（名片、透卡工坊、订单、我的） | Taro + React |
 | `h5/` | 访客落地页 `/c/{token}` | React + Vite |
 | `admin/` | 管理后台（订单/预检/写卡任务/配置） | React + Vite + Ant Design |
+| `android/` | 安卓原生 App | Kotlin + Jetpack Compose |
 | `deploy/` | docker-compose（postgres/redis/nginx） | Docker |
 | `docs/` | PRD 衍生设计文档 | Markdown |
 | `tools/` | 工具脚本 | Python |
@@ -46,6 +47,9 @@ cd admin && pnpm install && pnpm dev
 
 # 5. 小程序（微信开发者工具导入 miniprogram/dist）
 cd miniprogram && pnpm install && pnpm dev:weapp
+
+# 6. Android 原生 App（需 JDK 17+、Android SDK 34；默认后端地址 10.0.2.2:8080 供模拟器）
+cd android && ./gradlew :app:assembleDebug
 ```
 
 ### mock / 真接口切换

@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.tou.android",
+    "sha256_cert_fingerprints": [
+      "2E:F9:E0:22:D1:C6:0A:F1:C0:32:08:44:85:1E:5B:47:14:DD:28:CB:00:6D:2C:E3:FF:99:D2:6A:0B:DC:10:03"
+    ]
+  }
+}]

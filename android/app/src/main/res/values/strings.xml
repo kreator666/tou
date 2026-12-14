@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">透 TOU</string>
+    <string name="login_title">登录透 TOU</string>
+    <string name="phone_hint">手机号</string>
+    <string name="password_hint">密码</string>
+    <string name="sms_code_hint">验证码</string>
+    <string name="send_sms_code">获取验证码</string>
+    <string name="login">登录</string>
+    <string name="login_by_password">密码登录</string>
+    <string name="login_by_sms">验证码登录</string>
+    <string name="register">注册</string>
+    <string name="logout">退出登录</string>
+    <string name="my_profile">我的名片</string>
+    <string name="edit_profile">编辑名片</string>
+    <string name="save">保存</string>
+    <string name="loading">加载中…</string>
+    <string name="retry">重试</string>
+    <string name="no_profile">还没有名片，去创建一张吧</string>
+    <string name="create_profile">创建名片</string>
+    <string name="tab_profile">名片</string>
+    <string name="tab_card">卡片</string>
+    <string name="tab_workshop">工坊</string>
+    <string name="tab_me">我的</string>
+</resources>
