@@ -51,7 +51,7 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 
 | 体系 | 账号 | 说明 |
 |---|---|---|
-| 后台管理员 | `admin` / `admin123` | BCrypt 存储，`POST /api/admin/auth/login`（生产请修改默认密码） |
+| 后台管理员 | `admin` / 初始密码取 `ADMIN_INITIAL_PASSWORD`（默认仅本地开发用 `admin123`） | BCrypt 存储，`POST /api/admin/auth/login`；生产环境已修改默认密码 |
 | C 端微信用户 | 小程序内 `Taro.login()` | `POST /api/auth/wechat` 静默登录/自动注册 |
 | C 端密码账号 | 手机号或邮箱 + 密码（8-64 位） | ADR-010 `POST /api/auth/register`（受 `AUTH_PASSWORD_REGISTER_ENABLED` 控制） |
 

@@ -18,7 +18,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 后台认证：独立管理员登录（BCrypt 校验，种子账号 admin/admin123）
+ * 后台认证：独立管理员登录（BCrypt 校验，初始密码取 ADMIN_INITIAL_PASSWORD）
  */
 @RestController
 @RequestMapping("/api/admin/auth")

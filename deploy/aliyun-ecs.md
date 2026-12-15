@@ -16,7 +16,7 @@
 | 端 | URL |
 |---|---|
 | H5 落地页 | `https://comedyclaw.cn/tou/`（名片页 `/tou/c/{token}`） |
-| 管理后台 | `https://comedyclaw.cn/tou-admin/`（admin / admin123） |
+| 管理后台 | `https://comedyclaw.cn/tou-admin/`（账号 `admin`，生产密码已于 2026-12-15 修改，初始密码由 `ADMIN_INITIAL_PASSWORD` 控制） |
 | C 端 H5 | `https://comedyclaw.cn/tou-app/`（登录页 `#/pages/login/index`） |
 | 后端 API | `https://comedyclaw.cn/api/**`（NFC 分流 `/c/{token}` → 302 到 `/tou/c/{token}`） |
 
