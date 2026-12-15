@@ -1,46 +1,71 @@
-// 确认订单页：选材质/数量 + 价格明细（ADR-005 价格运费从 /api/config/public 读）+ 地址表单 + 提交/模拟支付
-// 材质选项为本地常量（后端暂无 SKU 接口，见 src/config/skus.ts TODO），计价以后端 cardUnitPrice 为准
+// 确认订单页：动态材质/数量 + 价格明细（SKU 单价 × 数量 + 运费，实际以服务端结算为准）+ 地址表单 + 提交/模拟支付
 import { View, Text, Button, Input } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createOrder, getPublicConfig, mockPayOrder } from '@/api/order'
 import { Address, Order, PublicConfig } from '@/api/types'
 import ThemeRoot from '@/components/ThemeRoot'
-import { SKU_OPTIONS } from '@/config/skus'
+import {
+  parseSkuUnitPrice,
+  resolveSkuUnitPrice,
+  SKU_OPTIONS,
+  skuDescription,
+  skuName,
+} from '@/config/skus'
+import { useProductSkus } from '@/hooks/useProductSkus'
 import { requireAuth } from '@/utils/auth'
 import { clampNumber } from '@/utils/cardLayout'
 import { formatYuan } from '@/utils/format'
 import './index.scss'
 
 export default function OrderConfirmPage() {
+  const { skus, allSkus, fromRemote, fallbackUnitPrice, reload: reloadSkus, isEnabled, isDelisted } =
+    useProductSkus()
   const [config, setConfig] = useState<PublicConfig | null>(null)
-  const [skuId, setSkuId] = useState('')
+  const [skuId, setSkuId] = useState(SKU_OPTIONS[0]?.sku_id || '')
   const [qty, setQty] = useState(1)
   const [address, setAddress] = useState<Address>({ receiver: '', phone: '', region: '', detail: '' })
   const [designId, setDesignId] = useState('')
   const [templateId, setTemplateId] = useState('')
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const hasParamSkuRef = useRef(false)
+  const userPickedRef = useRef(false)
 
   useDidShow(async () => {
     if (!requireAuth()) return
     const params = Taro.getCurrentInstance().router?.params || {}
     setDesignId(params.designId || '')
     setTemplateId(params.templateId || '')
-    const cfg = await getPublicConfig()
-    setConfig(cfg)
-    const initSku = SKU_OPTIONS.some((s) => s.sku_id === params.sku)
-      ? params.sku!
-      : SKU_OPTIONS[0]?.sku_id || ''
-    setSkuId(initSku)
+    hasParamSkuRef.current = !!params.sku
+    userPickedRef.current = false
+    if (params.sku) setSkuId(params.sku)
     setQty(clampNumber(Number(params.qty) || 1, 1, 9999))
+    const [cfg] = await Promise.all([getPublicConfig().catch(() => null), reloadSkus()])
+    setConfig(cfg)
   })
 
-  // 服务端按 cardUnitPrice × qty + freight 计价（ADR-005），此处仅作展示
-  const unitPrice = parseFloat(config?.cardUnitPrice || '0')
-  const amount = unitPrice * qty
-  const freight = parseFloat(config?.freight || '0')
-  const total = amount + freight
+  // 未指定材质且默认材质未上架时，自动选中首个上架材质；指定材质或用户已选时保留原选择以提示下架
+  useEffect(() => {
+    if (
+      !hasParamSkuRef.current &&
+      !userPickedRef.current &&
+      skus.length > 0 &&
+      !skus.some((s) => s.sku_id === skuId)
+    ) {
+      setSkuId(skus[0].sku_id)
+    }
+  }, [skus, skuId])
+
+  const delisted = isDelisted(skuId)
+  const skuInvalid =
+    !skuId || delisted || (!fromRemote && !skus.some((s) => s.sku_id === skuId))
+  const selectedSku = allSkus.find((s) => s.sku_id === skuId)
+  const fallbackPrice = config?.cardUnitPrice ?? fallbackUnitPrice
+  const unitPrice = skuInvalid ? null : resolveSkuUnitPrice(selectedSku, fallbackPrice)
+  const amount = unitPrice === null ? null : Math.round(unitPrice * qty * 100) / 100
+  const freight = parseSkuUnitPrice(config?.freight) ?? 0
+  const total = amount === null ? null : Math.round((amount + freight) * 100) / 100
 
   const setAddr = (key: keyof Address, value: string) =>
     setAddress((a) => ({ ...a, [key]: value }))
@@ -50,6 +75,10 @@ export default function OrderConfirmPage() {
       Taro.showToast({ title: '缺少设计稿，请从设计器进入下单', icon: 'none' })
       return false
     }
+    if (skuInvalid) {
+      Taro.showToast({ title: '请重新选择上架材质', icon: 'none' })
+      return false
+    }
     if (!address.receiver.trim() || !/^1\d{10}$/.test(address.phone) || !address.region.trim() || !address.detail.trim()) {
       Taro.showToast({ title: '请完整填写收货地址', icon: 'none' })
       return false
@@ -57,9 +86,9 @@ export default function OrderConfirmPage() {
     return true
   }
 
-  /** 提交订单（服务端计价，前端金额仅展示） */
+  /** 提交订单（服务端按 SKU 单价计价，前端金额仅展示） */
   const handleSubmit = async () => {
-    if (!validate() || !config) return
+    if (!validate() || submitting) return
     setSubmitting(true)
     try {
       const order = await createOrder({
@@ -96,17 +125,37 @@ export default function OrderConfirmPage() {
         {/* 材质选择 */}
         <View className='card'>
           <Text className='text-title'>选择材质</Text>
-          {SKU_OPTIONS.map((s) => (
+          {!!skuId && !isEnabled(skuId) && (
+            <View className='order-confirm__sku order-confirm__sku--active order-confirm__sku--delisted'>
+              <View className='order-confirm__sku-info'>
+                <View className='row'>
+                  <Text className='order-confirm__sku-name'>{skuName(skuId, allSkus)}</Text>
+                  <Text className='order-confirm__sku-tag'>已下架</Text>
+                </View>
+                <Text className='text-secondary order-confirm__sku-desc'>
+                  该材质已下架或暂不可选，请重新选择上架材质
+                </Text>
+              </View>
+            </View>
+          )}
+          {skus.map((s) => (
             <View
               key={s.sku_id}
               className={`order-confirm__sku ${skuId === s.sku_id ? 'order-confirm__sku--active' : ''}`}
-              onClick={() => setSkuId(s.sku_id)}
+              onClick={() => {
+                userPickedRef.current = true
+                setSkuId(s.sku_id)
+              }}
             >
-              <View>
+              <View className='order-confirm__sku-info'>
                 <Text className='order-confirm__sku-name'>{s.name}</Text>
-                <Text className='text-secondary order-confirm__sku-desc'>{s.desc}</Text>
+                {!!skuDescription(s) && (
+                  <Text className='text-secondary order-confirm__sku-desc'>{skuDescription(s)}</Text>
+                )}
               </View>
-              <Text className='order-confirm__sku-price'>¥{formatYuan(config?.cardUnitPrice)}</Text>
+              <Text className='order-confirm__sku-price'>
+                ¥{formatYuan(resolveSkuUnitPrice(s, fallbackPrice))}/张
+              </Text>
             </View>
           ))}
           <View className='row--between order-confirm__qty'>
@@ -135,8 +184,10 @@ export default function OrderConfirmPage() {
         <View className='card'>
           <Text className='text-title'>价格明细</Text>
           <View className='row--between order-confirm__price-row'>
-            <Text className='text-secondary'>商品金额（¥{formatYuan(config?.cardUnitPrice)} × {qty}）</Text>
-            <Text>¥{formatYuan(amount)}</Text>
+            <Text className='text-secondary'>
+              商品金额（{unitPrice !== null ? `¥${formatYuan(unitPrice)} × ${qty}` : '请先选择上架材质'}）
+            </Text>
+            <Text>{amount !== null ? `¥${formatYuan(amount)}` : '—'}</Text>
           </View>
           <View className='row--between order-confirm__price-row'>
             <Text className='text-secondary'>运费</Text>
@@ -144,8 +195,11 @@ export default function OrderConfirmPage() {
           </View>
           <View className='row--between order-confirm__price-row order-confirm__total'>
             <Text>合计</Text>
-            <Text className='order-confirm__total-num'>¥{formatYuan(total)}</Text>
+            <Text className='order-confirm__total-num'>
+              {total !== null ? `¥${formatYuan(total)}` : '—'}
+            </Text>
           </View>
+          <Text className='text-secondary order-confirm__settle-tip'>实际金额以服务端结算为准</Text>
         </View>
 
         {/* 收货地址 */}
@@ -172,8 +226,12 @@ export default function OrderConfirmPage() {
         {/* 提交 / 模拟支付 */}
         {!createdOrder ? (
           <View className='order-confirm__footer'>
-            <Button className={`btn btn--primary ${submitting ? 'btn--disabled' : ''}`} disabled={submitting} onClick={handleSubmit}>
-              提交订单 ¥{formatYuan(total)}
+            <Button
+              className={`btn btn--primary ${submitting || skuInvalid ? 'btn--disabled' : ''}`}
+              disabled={submitting || skuInvalid}
+              onClick={handleSubmit}
+            >
+              {skuInvalid ? '请重新选择上架材质' : `提交订单 ¥${formatYuan(total)}`}
             </Button>
           </View>
         ) : (

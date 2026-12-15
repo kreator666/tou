@@ -125,6 +125,42 @@ export interface AfterSale {
   updated_at: string
 }
 
+/** 商品分类 */
+export type ProductSkuCategory = 'physical_card' | 'membership' | 'virtual_goods'
+
+/** 商品上下架状态 */
+export type ProductSkuStatus = 'ENABLED' | 'DISABLED'
+
+/** 商品 SKU：下单金额由服务端按 SKU 实时计价 */
+export interface ProductSku {
+  sku_id: string
+  name: string
+  category: ProductSkuCategory
+  description?: string
+  spec?: string
+  unit_price: number | string // 如 39.00 或 "39.00"
+  chip_type?: string
+  virtual_product_id?: string // 米大师道具 ID
+  status: ProductSkuStatus
+  sort: number
+  created_at?: string
+  updated_at?: string
+}
+
+/** 新增 / 编辑商品请求体（编辑时 sku_id 不可改） */
+export interface ProductSkuPayload {
+  sku_id: string
+  name: string
+  category: ProductSkuCategory
+  description?: string
+  spec?: string
+  unit_price: number
+  chip_type?: string
+  virtual_product_id?: string
+  status?: ProductSkuStatus
+  sort?: number
+}
+
 /** 系统配置（ADR-005 商业参数配置化） */
 export interface SysConfig {
   key: string

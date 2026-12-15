@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * 订单：金额服务端按 sys_config 当时价格计算并快照（ADR-005）；
+ * 订单：金额服务端按 SKU 当时单价计算并快照（ADR-005）；
  * 状态机：待支付→已支付→待审核→制作中→已发货→已签收；售后分支 售后中
  */
 @Data

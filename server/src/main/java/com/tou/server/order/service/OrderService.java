@@ -21,6 +21,9 @@ import com.tou.server.order.entity.PaymentRecord;
 import com.tou.server.order.mapper.AftersaleMapper;
 import com.tou.server.order.mapper.OrdersMapper;
 import com.tou.server.order.mapper.PaymentRecordMapper;
+import com.tou.server.product.entity.ProductSku;
+import com.tou.server.product.mapper.ProductSkuMapper;
+import com.tou.server.product.service.ProductSkuService;
 import com.tou.server.profile.entity.Profile;
 import com.tou.server.profile.service.ProfileService;
 import org.springframework.stereotype.Service;
@@ -35,7 +38,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 订单服务：服务端计价（ADR-005）+ 设计快照冻结 + 模拟支付（ADR-003 出厂前写卡）
+ * 订单服务：服务端按 SKU 计价（ADR-005）+ 设计快照冻结 + 模拟支付（ADR-003 出厂前写卡）
  */
 @Service
 public class OrderService {
@@ -50,6 +53,7 @@ public class OrderService {
     private final DesignService designService;
     private final ProfileService profileService;
     private final ConfigService configService;
+    private final ProductSkuMapper productSkuMapper;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
 
@@ -57,6 +61,7 @@ public class OrderService {
                         PhysicalCardMapper cardMapper, CardWriteTaskMapper writeTaskMapper,
                         AftersaleMapper aftersaleMapper, DesignService designService,
                         ProfileService profileService, ConfigService configService,
+                        ProductSkuMapper productSkuMapper,
                         AuditService auditService, ObjectMapper objectMapper) {
         this.ordersMapper = ordersMapper;
         this.paymentMapper = paymentMapper;
@@ -66,12 +71,13 @@ public class OrderService {
         this.designService = designService;
         this.profileService = profileService;
         this.configService = configService;
+        this.productSkuMapper = productSkuMapper;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
     }
 
     /**
-     * 下单：服务端按 sys_config 当时价格计价（前端传值仅作展示），冻结设计快照。
+     * 下单：服务端按 product_sku 当时单价计价（未传 sku 默认 pvc-frost，兼容旧值 standard 回退 sys_config），冻结设计快照。
      * body: {design_id, sku?, qty, shipping_address:{receiver,phone,region,detail}}
      */
     @Transactional
@@ -81,14 +87,15 @@ public class OrderService {
         if (designId == null) {
             throw new BizException(400, "design_id 不能为空");
         }
-        int qty = body.get("qty") != null ? Integer.parseInt(String.valueOf(body.get("qty"))) : 1;
-        if (qty < 1 || qty > 99) {
-            throw new BizException(400, "数量须在 1-99 之间");
+        int qty = parseQty(body.get("qty"));
+        if (qty < 1 || qty > 9999) {
+            throw new BizException(400, "数量须在 1-9999 之间");
         }
         CardDesign design = designService.mustGet(designId, userId);
 
-        // ADR-005：价格取 sys_config 当时值并快照进订单
-        BigDecimal unitPrice = configService.getDecimal("card_unit_price", "39.00");
+        String skuId = body.get("sku") != null && !String.valueOf(body.get("sku")).isBlank()
+                ? String.valueOf(body.get("sku")).trim() : "pvc-frost";
+        BigDecimal unitPrice = resolveUnitPrice(skuId);
         BigDecimal freight = configService.getDecimal("freight", "8.00");
         BigDecimal amount = unitPrice.multiply(BigDecimal.valueOf(qty));
 
@@ -96,7 +103,7 @@ public class OrderService {
         order.setOrderNo(genOrderNo());
         order.setUserId(userId);
         order.setDesignId(designId);
-        order.setSku(body.get("sku") != null ? String.valueOf(body.get("sku")) : "standard");
+        order.setSku(skuId);
         order.setQty(qty);
         order.setAmount(amount);
         order.setFreight(freight);
@@ -319,6 +326,30 @@ public class OrderService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 下单数量：未传默认 1，非整数或越界由调用方统一校验为 1-9999 */
+    private int parseQty(Object raw) {
+        if (raw == null) {
+            return 1;
+        }
+        try {
+            return new BigDecimal(String.valueOf(raw).trim()).intValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new BizException(400, "数量须在 1-9999 之间");
+        }
+    }
+
+    /** 计价：命中上架 SKU 取其单价；未命中或已下架时兼容旧值 standard 回退 sys_config.card_unit_price */
+    private BigDecimal resolveUnitPrice(String skuId) {
+        ProductSku sku = productSkuMapper.selectById(skuId);
+        if (sku != null && ProductSkuService.STATUS_ENABLED.equals(sku.getStatus())) {
+            return sku.getUnitPrice();
+        }
+        if ("standard".equals(skuId)) {
+            return configService.getDecimal("card_unit_price", "39.00");
+        }
+        throw new BizException(400, "所选商品不存在或已下架");
     }
 
     private String genOrderNo() {

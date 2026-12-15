@@ -27,7 +27,7 @@ public class OrderController {
         this.orderService = orderService;
     }
 
-    /** 下单：服务端按 sys_config 当时价格计价并快照设计（ADR-005） */
+    /** 下单：服务端按 SKU 当时单价计价并快照设计（ADR-005） */
     @PostMapping
     public R<Map<String, Object>> create(@RequestBody Map<String, Object> body) {
         return R.ok(orderService.create(SecurityUtils.currentUserId(), body));

@@ -389,6 +389,26 @@ export interface PublicConfig {
   passwordRegisterEnabled?: boolean
 }
 
+/** 商品 SKU 分类 */
+export type ProductSkuCategory = 'physical_card' | 'membership' | 'virtual_goods'
+
+/** 商品 SKU 上下架状态 */
+export type ProductSkuStatus = 'ENABLED' | 'DISABLED'
+
+/** 商品 SKU（GET /api/products/skus，SNAKE_CASE；unit_price 单位元，兼容数值或字符串） */
+export interface ProductSku {
+  sku_id: string
+  name: string
+  category: ProductSkuCategory
+  description?: string
+  spec?: string
+  unit_price: number | string
+  chip_type?: string
+  virtual_product_id?: string
+  status: ProductSkuStatus
+  sort: number
+}
+
 /** 收货地址 */
 export interface Address {
   receiver: string
@@ -416,7 +436,7 @@ export interface Order {
   order_no: string
   user_id: number
   design_id: number
-  /** 材质标记（透传下单时的 sku，材质选项见 src/config/skus.ts 本地常量） */
+  /** 材质标记（透传下单时的 sku_id，材质选项来自 GET /products/skus，本地常量为兜底） */
   sku: string
   qty: number
   amount: number // 商品金额，元

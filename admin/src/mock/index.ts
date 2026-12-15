@@ -1,7 +1,7 @@
 import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
 import { AxiosError } from 'axios'
 import { db, seed } from './data'
-import type { ApiEnvelope, Order } from '@/types'
+import type { ApiEnvelope, Order, ProductSku } from '@/types'
 
 seed()
 
@@ -229,6 +229,94 @@ function route(config: AxiosRequestConfig): AxiosResponse {
       item.updated_at = now()
       audit('换卡', item.aftersale_id, `旧卡 ${item.card_id} 停用，新 token ${newToken}`)
       return respond(config, ok({ new_token: newToken }, '换卡完成，旧卡已停用'))
+    }
+  }
+
+  // 商品 SKU
+  if (seg[1] === 'skus') {
+    if (method === 'get' && seg.length === 2) {
+      const category = params.category ? String(params.category) : ''
+      const list = db.skus
+        .filter((s) => !category || s.category === category)
+        .slice()
+        .sort((a, b) => a.sort - b.sort || a.sku_id.localeCompare(b.sku_id))
+      return respond(config, ok(list))
+    }
+    if (method === 'post' && seg.length === 2) {
+      const skuId = String(body.sku_id ?? '').trim()
+      const name = String(body.name ?? '').trim()
+      const category = String(body.category ?? '') as ProductSku['category']
+      if (!/^[A-Za-z0-9-]+$/.test(skuId)) {
+        return respond(config, fail(400, '商品 ID 仅支持字母、数字和中划线'), 400)
+      }
+      if (db.skus.some((s) => s.sku_id === skuId)) {
+        return respond(config, fail(400, '商品 ID 已存在'), 400)
+      }
+      if (!name) return respond(config, fail(400, '商品名称不能为空'), 400)
+      if (!['physical_card', 'membership', 'virtual_goods'].includes(category)) {
+        return respond(config, fail(400, '商品分类无效'), 400)
+      }
+      const price = Number(body.unit_price)
+      if (!Number.isFinite(price) || price < 0) {
+        return respond(config, fail(400, '商品单价无效'), 400)
+      }
+      const sku: ProductSku = {
+        sku_id: skuId,
+        name,
+        category,
+        description: body.description ? String(body.description) : undefined,
+        spec: body.spec ? String(body.spec) : undefined,
+        unit_price: price.toFixed(2),
+        chip_type: body.chip_type ? String(body.chip_type) : undefined,
+        virtual_product_id: body.virtual_product_id ? String(body.virtual_product_id) : undefined,
+        status: body.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
+        sort: Number(body.sort ?? 0) || 0,
+        created_at: now(),
+        updated_at: now(),
+      }
+      db.skus.push(sku)
+      audit('新增商品', sku.sku_id, `${sku.name}（¥${Number(sku.unit_price).toFixed(2)}）`)
+      return respond(config, ok(sku, '保存成功，实时生效'))
+    }
+    if (seg.length === 3) {
+      const skuId = decodeURIComponent(seg[2])
+      const sku = db.skus.find((s) => s.sku_id === skuId)
+      if (!sku) return respond(config, fail(404, '商品不存在'), 404)
+      if (method === 'put') {
+        if (body.name !== undefined) sku.name = String(body.name).trim()
+        if (body.category !== undefined) sku.category = body.category as ProductSku['category']
+        if (body.description !== undefined) sku.description = body.description ? String(body.description) : undefined
+        if (body.spec !== undefined) sku.spec = body.spec ? String(body.spec) : undefined
+        if (body.unit_price !== undefined) {
+          const price = Number(body.unit_price)
+          if (!Number.isFinite(price) || price < 0) {
+            return respond(config, fail(400, '商品单价无效'), 400)
+          }
+          sku.unit_price = price.toFixed(2)
+        }
+        if (body.chip_type !== undefined) sku.chip_type = body.chip_type ? String(body.chip_type) : undefined
+        if (body.virtual_product_id !== undefined) {
+          sku.virtual_product_id = body.virtual_product_id ? String(body.virtual_product_id) : undefined
+        }
+        if (body.status !== undefined) sku.status = body.status === 'DISABLED' ? 'DISABLED' : 'ENABLED'
+        if (body.sort !== undefined) sku.sort = Number(body.sort) || 0
+        sku.updated_at = now()
+        audit(
+          '修改商品',
+          sku.sku_id,
+          `${sku.name}（${sku.status === 'ENABLED' ? '上架' : '下架'}，¥${Number(sku.unit_price).toFixed(2)}）`,
+        )
+        return respond(config, ok(sku, '保存成功，实时生效'))
+      }
+      if (method === 'delete') {
+        const referenced = db.orders.some((o) => o.sku === sku.sku_id || o.sku === sku.name)
+        if (referenced) {
+          return respond(config, fail(400, '该商品已有订单引用，建议改为下架'), 400)
+        }
+        db.skus.splice(db.skus.indexOf(sku), 1)
+        audit('删除商品', sku.sku_id, sku.name)
+        return respond(config, ok(null, '删除成功'))
+      }
     }
   }
 

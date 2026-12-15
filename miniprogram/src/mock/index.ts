@@ -16,6 +16,7 @@ import {
   Order,
   PhysicalCard,
   PrecheckItem,
+  ProductSku,
   Profile,
   PublicCardData,
   PublicConfig,
@@ -25,6 +26,7 @@ import {
   ThemeInfo,
   User,
 } from '@/api/types'
+import { resolveSkuUnitPrice } from '@/config/skus'
 import { ensureLayoutItems, profileToFields } from '@/utils/cardLayout'
 import { md5 } from '@/utils/md5'
 import { isGridArtwork, precheckGridArtwork } from '@/utils/printGrid'
@@ -518,6 +520,45 @@ function buildPublicCardData(d: MockDb, token: string): PublicCardData | null {
   }
 }
 
+/** 实体碰头卡 SKU：单价跟随当前 mock 配置的 cardUnitPrice */
+function buildPhysicalCardSkus(d: MockDb): ProductSku[] {
+  return [
+    {
+      sku_id: 'pvc-clear',
+      name: '透明 PVC 碰头卡',
+      category: 'physical_card',
+      spec: '0.76mm 透明基材',
+      description: '高透轻盈，色彩通透',
+      unit_price: d.config.cardUnitPrice,
+      chip_type: 'NTAG213',
+      status: 'ENABLED',
+      sort: 1,
+    },
+    {
+      sku_id: 'pvc-frost',
+      name: '磨砂半透碰头卡',
+      category: 'physical_card',
+      spec: '0.76mm 磨砂半透基材',
+      description: '细腻磨砂质感，不易留指纹',
+      unit_price: d.config.cardUnitPrice,
+      chip_type: 'NTAG213',
+      status: 'ENABLED',
+      sort: 2,
+    },
+    {
+      sku_id: 'metal-core',
+      name: '金属芯碰头卡',
+      category: 'physical_card',
+      spec: '金属夹层 + 透明覆面',
+      description: '挺括有分量，商务质感',
+      unit_price: d.config.cardUnitPrice,
+      chip_type: 'NTAG216',
+      status: 'ENABLED',
+      sort: 3,
+    },
+  ]
+}
+
 interface MockRequestOptions {
   url: string
   method: string
@@ -585,6 +626,12 @@ export async function mockRequest<T>(options: MockRequestOptions): Promise<ApiEn
     const cardData = buildPublicCardData(d, token)
     if (!cardData) return fail(404, '卡片不存在或链接已失效')
     return ok(cardData as T)
+  }
+
+  // ---- 商品 SKU（匿名可访问，单价跟随 mock cardUnitPrice） ----
+  if (url === '/products/skus' && method === 'GET') {
+    const category = data?.category || 'physical_card'
+    return ok(buildPhysicalCardSkus(d).filter((s) => s.category === category) as T)
   }
 
   // 以下接口需要登录态
@@ -827,9 +874,11 @@ export async function mockRequest<T>(options: MockRequestOptions): Promise<ApiEn
   // ---- 订单 ----
   if (url === '/orders' && method === 'POST') {
     const qty = Math.min(9999, Math.max(1, Number(data?.qty) || 1))
-    const unitPrice = parseFloat(d.config.cardUnitPrice)
+    const skuId = data?.sku || 'pvc-clear'
+    const sku = buildPhysicalCardSkus(d).find((s) => s.sku_id === skuId)
+    const unitPrice = resolveSkuUnitPrice(sku, d.config.cardUnitPrice)
     const freight = parseFloat(d.config.freight)
-    const amount = unitPrice * qty
+    const amount = Math.round(unitPrice * qty * 100) / 100
     const designId = Number(data?.design_id) || 0
     const design = d.designs.find((x) => x.design_id === designId)
     const order: Order = {
@@ -837,7 +886,7 @@ export async function mockRequest<T>(options: MockRequestOptions): Promise<ApiEn
       order_no: `PT${Date.now()}`,
       user_id: d.user.user_id,
       design_id: designId,
-      sku: data?.sku || 'standard',
+      sku: skuId,
       qty,
       amount,
       freight,

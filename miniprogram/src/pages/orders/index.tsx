@@ -8,18 +8,20 @@ import ArtworkThumb from '@/components/ArtworkThumb'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
 import { skuName } from '@/config/skus'
+import { useProductSkus } from '@/hooks/useProductSkus'
 import { requireAuth } from '@/utils/auth'
 import { formatTime, formatYuan, orderStatusClass, orderStatusText } from '@/utils/format'
 import './index.scss'
 
 export default function OrdersPage() {
+  const { allSkus, reload: reloadSkus, isDelisted } = useProductSkus()
   const [orders, setOrders] = useState<Order[]>([])
   const [loaded, setLoaded] = useState(false)
 
   useDidShow(async () => {
     if (!requireAuth()) return
     try {
-      const page = await getOrders()
+      const [page] = await Promise.all([getOrders(), reloadSkus()])
       setOrders(page.list)
     } finally {
       setLoaded(true)
@@ -52,7 +54,10 @@ export default function OrdersPage() {
             <View className='order-item__body'>
               <ArtworkThumb artwork={o.design_snapshot?.artwork} className='order-item__thumb' />
               <View className='order-item__meta'>
-                <Text className='order-item__sku'>{skuName(o.sku)}</Text>
+                <Text className='order-item__sku'>{skuName(o.sku, allSkus)}</Text>
+                {isDelisted(o.sku) && (
+                  <Text className='order-item__delisted'>该材质已下架，再次下单请选择上架材质</Text>
+                )}
                 <Text className='text-secondary'>
                   设计稿 #{o.design_snapshot?.design_id || o.design_id} · x{o.qty}
                 </Text>

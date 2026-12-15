@@ -4,6 +4,7 @@ import type {
   AuditLog,
   Order,
   Precheck,
+  ProductSku,
   SysConfig,
   WriteTask,
 } from '@/types'
@@ -49,6 +50,7 @@ function sampleArtwork(name: string): Artwork {
 
 /** 内存数据库：mock 模式下所有操作都落在这里，页面刷新前状态保持 */
 export const db = {
+  skus: [] as ProductSku[],
   orders: [] as Order[],
   prechecks: [] as Precheck[],
   writeTasks: [] as WriteTask[],
@@ -60,6 +62,76 @@ export const db = {
 const fulfillmentFlow = ['待支付', '已支付', '待审核', '制作中', '已发货', '已签收'] as const
 
 export function seed() {
+  // 商品 SKU：3 个实体卡 + 2 个下架会员套餐
+  const skuCreated = daysAgo(30)
+  db.skus = [
+    {
+      sku_id: 'pvc-clear',
+      name: '透卡·标准版',
+      category: 'physical_card',
+      description: '标准透明 PVC 实体碰头卡，内置 NFC 芯片',
+      spec: '85.6 × 54 mm / 透明 PVC',
+      unit_price: '39.00',
+      chip_type: 'NTAG213',
+      status: 'ENABLED',
+      sort: 1,
+      created_at: skuCreated,
+      updated_at: skuCreated,
+    },
+    {
+      sku_id: 'pvc-frost',
+      name: '透卡·磨砂版',
+      category: 'physical_card',
+      description: '磨砂质感 PVC 实体碰头卡，内置 NFC 芯片',
+      spec: '85.6 × 54 mm / 磨砂 PVC',
+      unit_price: '39.00',
+      chip_type: 'NTAG213',
+      status: 'ENABLED',
+      sort: 2,
+      created_at: skuCreated,
+      updated_at: skuCreated,
+    },
+    {
+      sku_id: 'metal-core',
+      name: '金属芯碰头卡',
+      category: 'physical_card',
+      description: '金属芯实体碰头卡，内置大容量 NFC 芯片',
+      spec: '85.6 × 54 mm / 金属芯',
+      unit_price: '39.00',
+      chip_type: 'NTAG216',
+      status: 'ENABLED',
+      sort: 3,
+      created_at: skuCreated,
+      updated_at: skuCreated,
+    },
+    {
+      sku_id: 'member-monthly',
+      name: '会员套餐·月卡',
+      category: 'membership',
+      description: '30 天会员权益套餐',
+      spec: '30 天',
+      unit_price: '25.00',
+      virtual_product_id: 'tou_member_monthly',
+      status: 'DISABLED',
+      sort: 10,
+      created_at: skuCreated,
+      updated_at: skuCreated,
+    },
+    {
+      sku_id: 'member-yearly',
+      name: '会员套餐·年卡',
+      category: 'membership',
+      description: '365 天会员权益套餐',
+      spec: '365 天',
+      unit_price: '198.00',
+      virtual_product_id: 'tou_member_yearly',
+      status: 'DISABLED',
+      sort: 11,
+      created_at: skuCreated,
+      updated_at: skuCreated,
+    },
+  ]
+
   // 订单：40 条，覆盖状态机各节点
   for (let i = 0; i < 40; i++) {
     const stage = i % 9 // 均匀覆盖各状态（含取消/售后）

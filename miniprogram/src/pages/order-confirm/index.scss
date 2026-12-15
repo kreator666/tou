@@ -14,6 +14,17 @@
       border-color: var(--color-primary);
       background: rgba(27, 42, 74, 0.04);
     }
+
+    &--delisted {
+      border-style: dashed;
+      opacity: 0.8;
+    }
+  }
+
+  &__sku-info {
+    flex: 1;
+    min-width: 0;
+    padding-right: 16rpx;
   }
 
   &__sku-name {
@@ -22,15 +33,27 @@
     font-weight: 600;
   }
 
+  &__sku-tag {
+    margin-left: 12rpx;
+    padding: 2rpx 10rpx;
+    border-radius: 8rpx;
+    font-size: var(--font-xs);
+    color: var(--color-text-secondary);
+    background: var(--color-bg);
+  }
+
   &__sku-desc {
     display: block;
     margin-top: 6rpx;
     font-size: var(--font-xs);
+    line-height: 1.5;
   }
 
   &__sku-price {
+    flex-shrink: 0;
     color: var(--color-accent);
     font-weight: 600;
+    font-size: var(--font-sm);
   }
 
   &__qty {
@@ -81,6 +104,13 @@
   &__total-num {
     color: var(--color-accent);
     font-size: var(--font-lg);
+  }
+
+  &__settle-tip {
+    display: block;
+    margin-top: 12rpx;
+    font-size: var(--font-xs);
+    text-align: right;
   }
 
   &__footer {

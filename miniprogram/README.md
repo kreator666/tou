@@ -121,8 +121,9 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 | `GET /api/templates` | 模板库（按分类） |
 | `POST /api/designs` | 保存设计稿（artwork JSON，mm 坐标系） |
 | `POST /api/designs/precheck` | 自动预检（最小字号/安全区/二维码/NFC 标记） |
-| `GET /api/config/public` | 公开配置：SKU 价格/运费/制作时效（ADR-005） |
-| `POST /api/orders` | 下单（服务端计价） |
+| `GET /api/config/public` | 公开配置：兜底单价 cardUnitPrice/运费/制作时效（ADR-005） |
+| `GET /api/products/skus` | 商品 SKU 列表（匿名可访问；失败回退本地 `SKU_OPTIONS`） |
+| `POST /api/orders` | 下单（服务端按 SKU 单价 × 数量 + 运费计价） |
 | `GET /api/orders` / `GET /api/orders/{id}` | 订单列表/详情 |
 | `POST /api/orders/{id}/mock-pay` | 模拟支付（仅联调） |
 | `GET /api/cards/mine` | 我的卡片 |

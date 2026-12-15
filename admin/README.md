@@ -1,6 +1,6 @@
 # 透 TOU 管理后台（admin/）
 
-运营 / 生产人员使用的 Web 管理后台：设计预检、NFC 写卡任务管理、订单履约、售后、系统配置与审计。技术栈：React 18 + TypeScript + Vite + Ant Design 5 + zustand + react-router v6 + axios。
+运营 / 生产人员使用的 Web 管理后台：设计预检、NFC 写卡任务管理、订单履约、售后、商品 SKU、系统配置与审计。技术栈：React 18 + TypeScript + Vite + Ant Design 5 + zustand + react-router v6 + axios。
 
 ## 启动方式
 
@@ -14,7 +14,7 @@ pnpm preview    # 预览生产构建
 
 ## Mock 开关
 
-- **默认开启 mock**：`VITE_USE_MOCK` 未显式设置为 `false` 时，axios 在 adapter 层拦截所有 `/api` 请求并返回本地内存数据，**后端未启动也能完整演示所有页面**（登录、审核、发货、写卡、换卡、改配置等操作都会生效并写入 mock 审计日志，刷新页面后重置）。
+- **默认开启 mock**：`VITE_USE_MOCK` 未显式设置为 `false` 时，axios 在 adapter 层拦截所有 `/api` 请求并返回本地内存数据，**后端未启动也能完整演示所有页面**（登录、审核、发货、写卡、换卡、商品增删改查与上下架、改配置等操作都会生效并写入 mock 审计日志，刷新页面后重置）。
 - **对接真实后端**：设置环境变量 `VITE_USE_MOCK=false` 后重启，例如：
 
   ```bash
@@ -38,6 +38,7 @@ pnpm preview    # 预览生产构建
 | `/precheck` | 设计预检 | artwork JSON 结构化预览（图层树 + 正反面占位画布渲染，含出血/安全区/芯片禁印区参考线）；通过 / 驳回（填原因） |
 | `/write-tasks` | 写卡任务 | ADR-003 出厂前写卡：标记写入完成、录入读写校验结果、批次号填写 |
 | `/aftersale` | 售后管理 | 错印/破损/芯片故障；核验通过 → 换卡（自动生成新 token、旧卡停用）/ 驳回 |
+| `/skus` | 商品管理 | 实体卡 / 会员套餐 / 虚拟商品 SKU 分类筛选；新增 / 编辑 / 删除（已被订单引用时提示建议下架）、Switch 快速上下架 |
 | `/configs` | 系统配置 | ADR-005：sys_config 键值行内编辑，实时生效提示 |
 | `/audits` | 审计日志 | 只读，按操作人 / 动作类型筛选 |
 
@@ -49,7 +50,7 @@ src/
 ├── mock/           # 本地 mock：种子数据 + adapter 路由（内存态）
 ├── components/     # ArtworkPreview（artwork 占位画布渲染）
 ├── layouts/        # AdminLayout（侧边菜单 + 顶栏）
-├── pages/          # 8 个页面
+├── pages/          # 9 个页面
 ├── store/          # zustand 登录态
 ├── types.ts        # 与架构文档数据模型对齐的类型
 └── App.tsx         # 路由
@@ -74,5 +75,7 @@ src/
 - `GET /api/admin/aftersales` — 售后列表
 - `POST /api/admin/aftersales/{id}/review` — 售后核验 / 驳回
 - `POST /api/admin/aftersales/{id}/replace` — 换卡（返回新 token）
+- `GET /api/admin/skus` / `POST /api/admin/skus` — 商品 SKU 列表 / 新增
+- `PUT /api/admin/skus/{skuId}` / `DELETE /api/admin/skus/{skuId}` — 商品编辑与上下架 / 删除（订单引用返回 400）
 - `GET /api/admin/configs` / `PUT /api/admin/configs/{key}` — 配置查询 / 修改
 - `GET /api/admin/audits` — 审计日志

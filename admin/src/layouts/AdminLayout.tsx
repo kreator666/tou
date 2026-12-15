@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Button, Dropdown, Layout, Menu, Space, Tag } from 'antd'
 import {
+  AppstoreOutlined,
   AuditOutlined,
   CreditCardOutlined,
   DashboardOutlined,
@@ -21,6 +22,7 @@ const menuItems = [
   { key: '/precheck', icon: <FileProtectOutlined />, label: '设计预检' },
   { key: '/write-tasks', icon: <CreditCardOutlined />, label: '写卡任务' },
   { key: '/aftersale', icon: <AuditOutlined />, label: '售后管理' },
+  { key: '/skus', icon: <AppstoreOutlined />, label: '商品管理' },
   { key: '/configs', icon: <SettingOutlined />, label: '系统配置' },
   { key: '/audits', icon: <FileProtectOutlined />, label: '审计日志' },
 ]

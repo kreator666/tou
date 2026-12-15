@@ -3,6 +3,13 @@ import { message } from 'antd'
 import { useAuthStore } from '@/store/auth'
 import { setupMock } from '@/mock'
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** 为 true 时不由全局拦截器弹出错误提示，交由调用方自行处理 */
+    skipErrorMessage?: boolean
+  }
+}
+
 /** axios 实例：baseURL /api，由 vite proxy 转发到后端 8080 */
 const request = axios.create({
   baseURL: '/api',
@@ -32,7 +39,9 @@ request.interceptors.response.use(
       if (body.code === 0) {
         return body.data
       }
-      message.error(body.message || '请求失败')
+      if (!response.config.skipErrorMessage) {
+        message.error(body.message || '请求失败')
+      }
       return Promise.reject(new Error(body.message || '请求失败'))
     }
     return body
@@ -47,8 +56,10 @@ request.interceptors.response.use(
       }
       return Promise.reject(error)
     }
-    const msg = error.response?.data?.message || error.message || '网络异常'
-    message.error(msg)
+    if (!error.config?.skipErrorMessage) {
+      const msg = error.response?.data?.message || error.message || '网络异常'
+      message.error(msg)
+    }
     return Promise.reject(error)
   },
 )

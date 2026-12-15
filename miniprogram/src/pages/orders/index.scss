@@ -50,6 +50,11 @@
     font-weight: 600;
   }
 
+  &__delisted {
+    font-size: var(--font-xs);
+    color: #b45309;
+  }
+
   &__amount {
     font-size: var(--font-lg);
     font-weight: 600;

@@ -19,6 +19,8 @@ import type {
 } from '@/api/types'
 import PtIcon, { IconName } from '@/components/PtIcon'
 import ThemeRoot from '@/components/ThemeRoot'
+import { resolveSkuUnitPrice, skuDescription, skuName } from '@/config/skus'
+import { useProductSkus } from '@/hooks/useProductSkus'
 import { requireAuth } from '@/utils/auth'
 import { clampNumber } from '@/utils/cardLayout'
 import {
@@ -45,6 +47,7 @@ import {
   seedGridItemsFromProfile,
   TEMPLATE_SERIES,
 } from '@/utils/printGrid'
+import { formatYuan } from '@/utils/format'
 import { getTemplatePreset } from '@/utils/templatePresets'
 import FreeArtworkEditor, { defaultFreeArtwork } from './FreeArtworkEditor'
 import GridCardView from './GridCardView'
@@ -77,6 +80,7 @@ function touchPoint(e: any) {
 }
 
 export default function WorkshopDesignerPage() {
+  const { skus, allSkus, fallbackUnitPrice, isEnabled, isDelisted } = useProductSkus()
   const [ready, setReady] = useState(false)
   const [mode, setMode] = useState<'grid' | 'free'>('grid')
   const [template, setTemplate] = useState<Template | null>(null)
@@ -242,6 +246,12 @@ export default function WorkshopDesignerPage() {
     () => (mode === 'grid' ? grid : freeArtwork || grid),
     [mode, grid, freeArtwork]
   )
+
+  const selectedOrderSku = skus.find((s) => s.sku_id === skuId)
+  const orderSkuInvalid = !skuId || isDelisted(skuId) || !selectedOrderSku
+  const orderGoodsAmount = selectedOrderSku
+    ? Math.round(resolveSkuUnitPrice(selectedOrderSku, fallbackUnitPrice) * qty * 100) / 100
+    : null
 
   const flashConflict = (cells: number[]) => {
     setConflictCells(cells)
@@ -874,7 +884,11 @@ export default function WorkshopDesignerPage() {
                     disabled={blockedByError}
                     onClick={async () => {
                       const id = await handleSave(true)
-                      if (id) setSheet('order')
+                      if (!id) return
+                      if (!isEnabled(skuId)) {
+                        setSkuId(skus.some((s) => s.sku_id === 'pvc-frost') ? 'pvc-frost' : skus[0]?.sku_id || '')
+                      }
+                      setSheet('order')
                     }}
                   >
                     保存并准备下单
@@ -885,17 +899,28 @@ export default function WorkshopDesignerPage() {
               {sheet === 'order' && (
                 <View>
                   <View className='designer__order-skus'>
-                    {[
-                      { id: 'pvc-frost', label: '磨砂半透碰头卡', desc: '磨砂质感，NTAG213 芯片' },
-                      { id: 'pvc-clear', label: '高透 PVC 碰头卡', desc: '高透明基材，NTAG213 芯片' },
-                    ].map((opt) => (
+                    {!!skuId && !isEnabled(skuId) && (
+                      <View className='designer__order-sku designer__order-sku--active designer__order-sku--delisted'>
+                        <View className='designer__order-sku-name-row'>
+                          <Text className='designer__order-sku-name'>{skuName(skuId, allSkus)}</Text>
+                          <Text className='designer__order-sku-tag'>已下架</Text>
+                        </View>
+                        <Text className='designer__order-sku-desc'>该材质已下架或暂不可选，请重新选择上架材质</Text>
+                      </View>
+                    )}
+                    {skus.map((s) => (
                       <View
-                        key={opt.id}
-                        className={`designer__order-sku ${skuId === opt.id ? 'designer__order-sku--active' : ''}`}
-                        onClick={() => setSkuId(opt.id)}
+                        key={s.sku_id}
+                        className={`designer__order-sku ${skuId === s.sku_id ? 'designer__order-sku--active' : ''}`}
+                        onClick={() => setSkuId(s.sku_id)}
                       >
-                        <Text className='designer__order-sku-name'>{opt.label}</Text>
-                        <Text className='designer__order-sku-desc'>{opt.desc}</Text>
+                        <Text className='designer__order-sku-name'>{s.name}</Text>
+                        {!!skuDescription(s) && (
+                          <Text className='designer__order-sku-desc'>{skuDescription(s)}</Text>
+                        )}
+                        <Text className='designer__order-sku-price'>
+                          ¥{formatYuan(resolveSkuUnitPrice(s, fallbackUnitPrice))}/张
+                        </Text>
                       </View>
                     ))}
                   </View>
@@ -912,15 +937,25 @@ export default function WorkshopDesignerPage() {
                       <Button className='btn btn--ghost designer__qty-btn' onClick={() => setQty(Math.min(9999, qty + 1))}>+</Button>
                     </View>
                   </View>
+                  {orderGoodsAmount !== null && (
+                    <Text className='designer__order-estimate'>
+                      预估商品金额 ¥{formatYuan(orderGoodsAmount)}，实际金额以服务端结算为准
+                    </Text>
+                  )}
                   <Button
-                    className='pt-btn-primary'
+                    className={`pt-btn-primary ${orderSkuInvalid ? 'btn--disabled' : ''}`}
+                    disabled={orderSkuInvalid}
                     onClick={() => {
+                      if (orderSkuInvalid) {
+                        Taro.showToast({ title: '请重新选择上架材质', icon: 'none' })
+                        return
+                      }
                       Taro.navigateTo({
                         url: `/pages/order-confirm/index?designId=${designId}&templateId=${templateId}&sku=${skuId}&qty=${qty}`,
                       })
                     }}
                   >
-                    去填写收货地址
+                    {orderSkuInvalid ? '请重新选择上架材质' : '去填写收货地址'}
                   </Button>
                 </View>
               )}

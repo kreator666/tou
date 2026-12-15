@@ -8,6 +8,7 @@ import ArtworkThumb from '@/components/ArtworkThumb'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
 import { skuName } from '@/config/skus'
+import { useProductSkus } from '@/hooks/useProductSkus'
 import { requireAuth } from '@/utils/auth'
 import {
   FULFILL_STEPS,
@@ -19,12 +20,14 @@ import {
 import './index.scss'
 
 export default function OrderDetailPage() {
+  const { allSkus, reload: reloadSkus, isDelisted } = useProductSkus()
   const [order, setOrder] = useState<Order | null>(null)
 
   const load = async () => {
     const params = Taro.getCurrentInstance().router?.params || {}
     if (!params.orderId) return
-    setOrder(await getOrder(params.orderId))
+    const [o] = await Promise.all([getOrder(params.orderId), reloadSkus()])
+    setOrder(o)
   }
 
   useDidShow(() => {
@@ -104,7 +107,15 @@ export default function OrderDetailPage() {
           <View className='order-detail__snapshot'>
             <ArtworkThumb artwork={order.design_snapshot?.artwork} className='order-detail__snapshot-thumb' />
             <View>
-              <Text className='order-detail__sku-name'>{skuName(order.sku)}</Text>
+              <View className='row'>
+                <Text className='order-detail__sku-name'>{skuName(order.sku, allSkus)}</Text>
+                {isDelisted(order.sku) && <Text className='order-detail__sku-tag'>已下架</Text>}
+              </View>
+              {isDelisted(order.sku) && (
+                <Text className='order-detail__delisted-tip'>
+                  该材质已下架，如需再次购买请重新选择上架材质
+                </Text>
+              )}
               <Text className='text-secondary order-detail__snapshot-meta'>
                 模板：#{order.design_snapshot?.template_id} · 数量 x{order.qty}
               </Text>

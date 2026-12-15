@@ -6,6 +6,7 @@ import Orders from '@/pages/Orders'
 import Precheck from '@/pages/Precheck'
 import WriteTasks from '@/pages/WriteTasks'
 import AfterSale from '@/pages/AfterSale'
+import Skus from '@/pages/Skus'
 import Configs from '@/pages/Configs'
 import AuditLogs from '@/pages/AuditLogs'
 
@@ -21,6 +22,7 @@ export default function App() {
           <Route path="/precheck" element={<Precheck />} />
           <Route path="/write-tasks" element={<WriteTasks />} />
           <Route path="/aftersale" element={<AfterSale />} />
+          <Route path="/skus" element={<Skus />} />
           <Route path="/configs" element={<Configs />} />
           <Route path="/audits" element={<AuditLogs />} />
         </Route>

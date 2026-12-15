@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 透 TOU 后端冒烟脚本：admin 登录 → 用户验证码登录 → 密码注册/登录（ADR-010）→
 # 创建名片 → 激活拿 token → /api/p/{token} → 微信静默登录 / URL Scheme / 微信收卡 →
-# 公开配置 → 保存设计 → 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填
+# 公开配置 → 保存设计 → 商品 SKU 管理与按 SKU 计价（V11）→ 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填
 # 用法：bash scripts/smoke.sh [base_url]   （默认 http://localhost:8080，亦支持 BASE_URL 环境变量）
 # 注意（Windows Git Bash）：
 #   1. curl 内联中文参数会被转码 → 含中文的请求体一律写临时文件 --data-binary
@@ -35,6 +35,18 @@ check() {
 jsonget() {
   python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(eval('d'+sys.argv[2]))" \
     "$TMP/last.json" "$1" 2>/dev/null
+}
+
+# 数值断言：避免 BigDecimal 序列化 78 / 78.0 / 78.00 差异
+check_num() {
+  local name="$1"; local file="$2"; local expr="$3"; local expected="$4"
+  local actual
+  actual=$(python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(eval('d'+sys.argv[2]))" "$file" "$expr" 2>/dev/null || echo "ERR")
+  if python -c "import sys;sys.exit(0 if abs(float(sys.argv[1])-float(sys.argv[2]))<1e-6 else 1)" "$actual" "$expected" 2>/dev/null; then
+    echo "[PASS] $name ($actual)"; PASS=$((PASS+1))
+  else
+    echo "[FAIL] $name: 期望 $expected，实际 $actual"; FAIL=$((FAIL+1))
+  fi
 }
 
 # POST JSON（body 走文件；响应同时落盘）
@@ -72,7 +84,10 @@ for i in $(seq 1 30); do
 done
 
 echo "=== 1. admin 登录 ==="
-echo '{"username":"admin","password":"admin123"}' > "$TMP/admin.json"
+ADMIN_USER="${ADMIN_USER:-admin}"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin123}"
+python -c "import json,sys;json.dump({'username':sys.argv[1],'password':sys.argv[2]},open(sys.argv[3],'w'))" \
+  "$ADMIN_USER" "$ADMIN_PASSWORD" "$TMP/admin.json"
 ADMIN_RES=$(post /api/admin/auth/login "" "$TMP/admin.json")
 check "admin 登录" "$ADMIN_RES" '"code":0'
 ADMIN_TOKEN=$(jsonget "['data']['token']")
@@ -383,13 +398,122 @@ check "网格设计稿下单成功" "$GRID_ORDER_RES" '"code":0'
 check "订单快照冻结 orientation=landscape" "$GRID_ORDER_RES" '"orientation":"landscape"'
 check "订单快照冻结制卡需求" "$GRID_ORDER_RES" '"行业峰会"'
 
+echo "=== 4.8 商品 SKU 管理与按 SKU 计价（V11）==="
+SKU_LIST_RES=$(get "/api/products/skus?category=physical_card")
+check "匿名查询实体卡上架 SKU" "$SKU_LIST_RES" '"code":0'
+check "实体卡上架 SKU 含 pvc-clear" "$SKU_LIST_RES" '"sku_id":"pvc-clear"'
+check "实体卡上架 SKU 含 pvc-frost" "$SKU_LIST_RES" '"sku_id":"pvc-frost"'
+check "实体卡上架 SKU 含 metal-core" "$SKU_LIST_RES" '"sku_id":"metal-core"'
+if python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));sys.exit(0 if len(d['data'])>=3 else 1)" "$TMP/last.json" 2>/dev/null; then
+  echo "[PASS] 实体卡上架 SKU 不少于 3 条种子材质"; PASS=$((PASS+1))
+else
+  echo "[FAIL] 实体卡上架 SKU 不足 3 条"; FAIL=$((FAIL+1))
+fi
+ALL_SKU_RES=$(get /api/products/skus)
+check "不传 category 返回全部上架 SKU" "$ALL_SKU_RES" '"code":0'
+if echo "$ALL_SKU_RES" | grep -qE '"sku_id":"member-(monthly|yearly)"'; then
+  echo "[FAIL] 全部上架 SKU 不应包含下架会员套餐"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] 全部上架 SKU 不含下架会员套餐"; PASS=$((PASS+1))
+fi
+check "C 端用户访问后台 SKU 返回 403" "$(get /api/admin/skus "$USER_TOKEN")" '"code":403'
+
+SKU_ID="smoke-$(date +%s)"
+cat > "$TMP/sku.json" <<EOF
+{"sku_id":"$SKU_ID","name":"冒烟测试卡","category":"physical_card","description":"冒烟专用材质","spec":"0.76mm 测试基材 · NTAG216","unit_price":58.50,"chip_type":"NTAG216","sort":99}
+EOF
+SKU_CREATE_RES=$(post /api/admin/skus "$ADMIN_TOKEN" "$TMP/sku.json")
+check "admin 新增测试 SKU（58.50）" "$SKU_CREATE_RES" '"code":0'
+check "新增 SKU 默认上架" "$SKU_CREATE_RES" '"status":"ENABLED"'
+check "新增 SKU 单价 58.50" "$SKU_CREATE_RES" '"unit_price":58.50'
+SKU_DUP_RES=$(post /api/admin/skus "$ADMIN_TOKEN" "$TMP/sku.json")
+check "重复商品 ID 返回 400" "$SKU_DUP_RES" '"code":400'
+check "重复商品 ID 提示" "$SKU_DUP_RES" '商品 ID 已存在'
+echo '{"unit_price":-1}' > "$TMP/sku_neg.json"
+check "负数单价返回 400" "$(put "/api/admin/skus/$SKU_ID" "$ADMIN_TOKEN" "$TMP/sku_neg.json")" '"code":400'
+
+cat > "$TMP/sku_upd.json" <<EOF
+{"sku_id":"$SKU_ID","name":"冒烟测试卡","category":"physical_card","description":"冒烟专用材质","spec":"0.76mm 测试基材 · NTAG216","unit_price":66.00,"chip_type":"NTAG216","sort":99}
+EOF
+SKU_UPD_RES=$(put "/api/admin/skus/$SKU_ID" "$ADMIN_TOKEN" "$TMP/sku_upd.json")
+check "admin 修改 SKU 价格为 66.00" "$SKU_UPD_RES" '"code":0'
+check "修改后单价 66.00" "$SKU_UPD_RES" '"unit_price":66.00'
+
+# 动态读取当前运费与默认材质单价，兼容后台已修改价格的环境
+CFG_NOW=$(get /api/config/public)
+FREIGHT_NOW=$(jsonget "['data']['freight']")
+BASE_PRICE_NOW=$(jsonget "['data']['cardUnitPrice']")
+SKUS_NOW=$(get "/api/products/skus?category=physical_card")
+FROST_PRICE_NOW=$(python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));print(next((x['unit_price'] for x in d['data'] if x['sku_id']=='pvc-frost'),sys.argv[2]))" "$TMP/last.json" "$BASE_PRICE_NOW" 2>/dev/null || echo "$BASE_PRICE_NOW")
+EXP_SKU_TOTAL=$(python -c "import sys;from decimal import Decimal;print(Decimal('66.00')*100+Decimal(sys.argv[1]))" "$FREIGHT_NOW")
+EXP_FROST_AMOUNT=$(python -c "import sys;from decimal import Decimal;print(Decimal(sys.argv[1])*2)" "$FROST_PRICE_NOW")
+EXP_BASE_AMOUNT=$(python -c "import sys;from decimal import Decimal;print(Decimal(sys.argv[1])*2)" "$BASE_PRICE_NOW")
+
+cat > "$TMP/sku_order.json" <<EOF
+{"design_id":$DESIGN_ID,"sku":"$SKU_ID","qty":100,
+ "shipping_address":{"receiver":"张三","phone":"$PHONE","region":"上海市 浦东新区","detail":"透卡大厦 8 层"}}
+EOF
+SKU_ORDER_RES=$(post /api/orders "$USER_TOKEN" "$TMP/sku_order.json")
+check "按 SKU 下单 qty=100 成功（突破旧 99 上限）" "$SKU_ORDER_RES" '"code":0'
+check_num "按 SKU 独立计价 amount=6600.00" "$TMP/last.json" "['data']['amount']" "6600.00"
+check_num "按 SKU 计价 total=66*100+运费" "$TMP/last.json" "['data']['total']" "$EXP_SKU_TOTAL"
+
+echo "{\"design_id\":$DESIGN_ID,\"sku\":\"$SKU_ID\",\"qty\":10000}" > "$TMP/sku_qty_over.json"
+SKU_QTY_OVER_RES=$(post /api/orders "$USER_TOKEN" "$TMP/sku_qty_over.json")
+check "qty=10000 超出上限返回 400" "$SKU_QTY_OVER_RES" '"code":400'
+check "数量上限提示 1-9999" "$SKU_QTY_OVER_RES" '数量须在 1-9999 之间'
+
+echo "{\"design_id\":$DESIGN_ID,\"qty\":2}" > "$TMP/sku_default.json"
+SKU_DEFAULT_RES=$(post /api/orders "$USER_TOKEN" "$TMP/sku_default.json")
+check "未传 sku 默认 pvc-frost" "$SKU_DEFAULT_RES" '"sku":"pvc-frost"'
+check_num "默认 SKU 按 pvc-frost 单价*2 计价" "$TMP/last.json" "['data']['amount']" "$EXP_FROST_AMOUNT"
+
+echo "{\"design_id\":$DESIGN_ID,\"sku\":\"member-monthly\",\"qty\":1}" > "$TMP/sku_disabled_order.json"
+SKU_DISABLED_ORDER_RES=$(post /api/orders "$USER_TOKEN" "$TMP/sku_disabled_order.json")
+check "下架种子 SKU 下单返回 400" "$SKU_DISABLED_ORDER_RES" '"code":400'
+check "下架种子 SKU 下单提示" "$SKU_DISABLED_ORDER_RES" '所选商品不存在或已下架'
+
+SKU_DEL_REF_RES=$(del "/api/admin/skus/$SKU_ID" "$ADMIN_TOKEN")
+check "已有订单引用的 SKU 删除返回 400" "$SKU_DEL_REF_RES" '"code":400'
+check "订单引用删除提示" "$SKU_DEL_REF_RES" '该商品已有订单引用，建议改为下架'
+
+echo '{"status":"DISABLED"}' > "$TMP/sku_disable.json"
+SKU_DISABLE_RES=$(put "/api/admin/skus/$SKU_ID" "$ADMIN_TOKEN" "$TMP/sku_disable.json")
+check "修改 SKU 为 DISABLED" "$SKU_DISABLE_RES" '"status":"DISABLED"'
+SKU_LIST_AFTER=$(get "/api/products/skus?category=physical_card")
+if echo "$SKU_LIST_AFTER" | grep -qF "\"sku_id\":\"$SKU_ID\""; then
+  echo "[FAIL] 下架后 C 端列表不再返回该 SKU"; FAIL=$((FAIL+1))
+else
+  echo "[PASS] 下架后 C 端列表不再返回该 SKU"; PASS=$((PASS+1))
+fi
+if python -c "import sys,json;d=json.load(open(sys.argv[1],encoding='utf-8'));sys.exit(0 if len(d['data'])>=3 else 1)" "$TMP/last.json" 2>/dev/null; then
+  echo "[PASS] 下架后实体卡上架 SKU 仍不少于 3 条"; PASS=$((PASS+1))
+else
+  echo "[FAIL] 下架后实体卡上架 SKU 不足 3 条"; FAIL=$((FAIL+1))
+fi
+SKU_ADMIN_LIST=$(get /api/admin/skus "$ADMIN_TOKEN")
+check "后台列表仍含已下架 SKU" "$SKU_ADMIN_LIST" "\"sku_id\":\"$SKU_ID\""
+check "后台列表可见 DISABLED 状态" "$SKU_ADMIN_LIST" '"status":"DISABLED"'
+check "改为下架后下单返回 400" "$(post /api/orders "$USER_TOKEN" "$TMP/sku_order.json")" '所选商品不存在或已下架'
+
+TMP_DEL_SKU="smoke-del-$(date +%s)"
+echo "{\"sku_id\":\"$TMP_DEL_SKU\",\"name\":\"待删测试卡\",\"category\":\"virtual_goods\",\"unit_price\":1.00}" > "$TMP/sku_tmp.json"
+post /api/admin/skus "$ADMIN_TOKEN" "$TMP/sku_tmp.json" > /dev/null
+check "无订单引用 SKU 可删除" "$(del "/api/admin/skus/$TMP_DEL_SKU" "$ADMIN_TOKEN")" '"code":0'
+check "删除不存在 SKU 返回 404" "$(del "/api/admin/skus/$TMP_DEL_SKU" "$ADMIN_TOKEN")" '"code":404'
+SKU_AUDITS_RES=$(get /api/admin/audits "$ADMIN_TOKEN")
+check "SKU 新增写审计日志" "$SKU_AUDITS_RES" '"sku.create"'
+check "SKU 修改写审计日志" "$SKU_AUDITS_RES" '"sku.update"'
+check "SKU 删除写审计日志" "$SKU_AUDITS_RES" '"sku.delete"'
+
 echo "=== 5. 下单 + 模拟支付 ==="
 cat > "$TMP/order.json" <<EOF
 {"design_id":$DESIGN_ID,"sku":"standard","qty":2,
  "shipping_address":{"receiver":"张三","phone":"$PHONE","region":"上海市 浦东新区","detail":"透卡大厦 8 层"}}
 EOF
 ORDER_RES=$(post /api/orders "$USER_TOKEN" "$TMP/order.json")
-check "下单（服务端计价 39*2=78）" "$ORDER_RES" '"amount":78.0'
+check "下单（旧 standard 回退全局单价）" "$ORDER_RES" '"code":0'
+check_num "standard 订单按全局 cardUnitPrice*2 计价" "$TMP/last.json" "['data']['amount']" "$EXP_BASE_AMOUNT"
 ORDER_ID=$(jsonget "['data']['order_id']")
 PAY_RES=$(post "/api/orders/$ORDER_ID/mock-pay" "$USER_TOKEN")
 check "模拟支付 → 待审核" "$PAY_RES" '"fulfillment_status":"待审核"'
@@ -420,7 +544,8 @@ check "触碰埋点" "$EVT_RES" '"code":0'
 
 echo "=== 7. 公开配置（ADR-005）==="
 CFG_RES=$(get /api/config/public)
-check "公开配置 cardUnitPrice" "$CFG_RES" '"cardUnitPrice":"39.00"'
+check_num "公开配置 cardUnitPrice 与下单读取一致" "$TMP/last.json" "['data']['cardUnitPrice']" "$BASE_PRICE_NOW"
+check_num "公开配置 freight 与下单读取一致" "$TMP/last.json" "['data']['freight']" "$FREIGHT_NOW"
 check "公开配置 videoEnabled=true（ADR-006 修订）" "$CFG_RES" '"videoEnabled":true'
 
 echo "=== 8. 管理后台：仪表盘 → 审核 → 写卡任务 → 发货 ==="

@@ -6,6 +6,9 @@ import type {
   Order,
   PageResult,
   Precheck,
+  ProductSku,
+  ProductSkuCategory,
+  ProductSkuPayload,
   SysConfig,
   WriteTask,
 } from '@/types'
@@ -108,4 +111,26 @@ export function updateConfig(key: string, data: { value: string; remark?: string
 /** 审计日志 GET /api/admin/audits */
 export function getAudits(params: Record<string, unknown>) {
   return request.get<unknown, PageResult<AuditLog>>('/admin/audits', { params })
+}
+
+/** 商品 SKU 列表 GET /api/admin/skus */
+export function getSkus(params?: { category?: ProductSkuCategory }) {
+  return request.get<unknown, ProductSku[]>('/admin/skus', { params })
+}
+
+/** 新增商品 SKU POST /api/admin/skus */
+export function createSku(data: ProductSkuPayload) {
+  return request.post<unknown, ProductSku>('/admin/skus', data)
+}
+
+/** 编辑商品 SKU / 上下架 PUT /api/admin/skus/{skuId} */
+export function updateSku(skuId: string, data: ProductSkuPayload) {
+  return request.put<unknown, ProductSku>(`/admin/skus/${encodeURIComponent(skuId)}`, data)
+}
+
+/** 删除商品 SKU DELETE /api/admin/skus/{skuId}（已被订单引用时返回 400，由页面提示建议下架） */
+export function deleteSku(skuId: string) {
+  return request.delete<unknown, null>(`/admin/skus/${encodeURIComponent(skuId)}`, {
+    skipErrorMessage: true,
+  })
 }

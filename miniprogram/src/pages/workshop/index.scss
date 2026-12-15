@@ -289,6 +289,13 @@
     color: var(--text);
   }
 
+  &__landed-delisted {
+    display: block;
+    margin-top: 4rpx;
+    font-size: var(--font-xs);
+    color: #b45309;
+  }
+
   &__landed-no,
   &__landed-time {
     display: block;
@@ -534,11 +541,31 @@
     background: var(--surface);
   }
 
+  &--delisted {
+    border-style: dashed;
+    opacity: 0.8;
+  }
+
+  &__name-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8rpx;
+  }
+
   &__name {
     display: block;
     font-size: var(--font-sm);
     font-weight: 600;
     color: var(--text);
+  }
+
+  &__tag {
+    padding: 2rpx 8rpx;
+    border-radius: 6rpx;
+    font-size: 20rpx;
+    color: var(--supporting);
+    background: var(--background);
   }
 
   &__desc {
@@ -548,12 +575,28 @@
     color: var(--supporting);
     line-height: 1.4;
   }
+
+  &__price {
+    display: block;
+    margin-top: 10rpx;
+    font-size: var(--font-sm);
+    font-weight: 600;
+    color: var(--cta);
+  }
 }
 
 .ws-order-qty {
   margin: 28rpx 0;
   font-size: var(--font-sm);
   color: var(--text);
+}
+
+.ws-order-estimate {
+  display: block;
+  margin: -12rpx 0 20rpx;
+  font-size: var(--font-xs);
+  color: var(--supporting);
+  text-align: right;
 }
 
 .ws-order-step {

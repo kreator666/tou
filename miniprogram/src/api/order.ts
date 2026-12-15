@@ -9,7 +9,8 @@ export function getPublicConfig(): Promise<PublicConfig> {
 
 /**
  * 下单（服务端计价，前端金额仅展示）。
- * sku 为材质标记（本地常量 SKU_OPTIONS 的 sku_id），服务端原样快照进订单。
+ * sku 为材质标记（GET /products/skus 下发的 sku_id，本地常量 SKU_OPTIONS 兜底），
+ * 服务端按该 SKU 单价计算 amount = unit_price * qty + freight。
  */
 export function createOrder(data: {
   design_id: number | string

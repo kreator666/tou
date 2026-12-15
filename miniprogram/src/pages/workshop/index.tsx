@@ -30,7 +30,8 @@ import {
   TemplateSeries,
 } from '@/utils/printGrid'
 import { getIdentityAssets } from '@/api/user'
-import { skuName } from '@/config/skus'
+import { resolveSkuUnitPrice, skuDescription, skuName } from '@/config/skus'
+import { useProductSkus } from '@/hooks/useProductSkus'
 import GridCardView from '@/pages/workshop-designer/GridCardView'
 import './index.scss'
 
@@ -69,6 +70,8 @@ const SAMPLE_ASSETS: IdentityAssets = {
 }
 
 export default function WorkshopPage() {
+  const { skus, allSkus, fallbackUnitPrice, reload: reloadSkus, isEnabled, isDelisted } =
+    useProductSkus()
   const [requirements, setRequirements] = useState<PrintRequirements>(DEFAULT_REQUIREMENTS)
   const [draftReq, setDraftReq] = useState<PrintRequirements>(DEFAULT_REQUIREMENTS)
   const [assets, setAssets] = useState<IdentityAssets | null>(null)
@@ -89,6 +92,7 @@ export default function WorkshopPage() {
       getOrders(1, 50).catch(() => ({ list: [], total: 0, page: 1, size: 50 })),
       getProfiles().catch(() => []),
       getIdentityAssets().catch(() => null),
+      reloadSkus(),
     ])
     setDesigns(mergeDesignLists(remoteDesigns, readLocalDesigns()))
     setOrders(orderPage.list)
@@ -140,13 +144,23 @@ export default function WorkshopPage() {
 
   const openQuickOrder = (design: Design) => {
     setOrderDesign(design)
-    setSkuId('pvc-frost')
+    setSkuId(skus.some((s) => s.sku_id === 'pvc-frost') ? 'pvc-frost' : skus[0]?.sku_id || 'pvc-frost')
     setQty(10)
     setSheet('order')
   }
 
+  const selectedQuickSku = skus.find((s) => s.sku_id === skuId)
+  const quickOrderInvalid = !skuId || isDelisted(skuId) || !selectedQuickSku
+  const quickOrderAmount = selectedQuickSku
+    ? Math.round(resolveSkuUnitPrice(selectedQuickSku, fallbackUnitPrice) * qty * 100) / 100
+    : null
+
   const confirmQuickOrder = async () => {
     if (!orderDesign || checkingOrder) return
+    if (quickOrderInvalid) {
+      Taro.showToast({ title: '请重新选择上架材质', icon: 'none' })
+      return
+    }
     setCheckingOrder(true)
     try {
       const items = await runDesignPrecheck(orderDesign.artwork)
@@ -347,10 +361,13 @@ export default function WorkshopPage() {
                 <View className='workshop__landed-meta'>
                   <View className='row--between'>
                     <Text className='workshop__landed-sku'>
-                      {skuName(order.sku)} × {order.qty}
+                      {skuName(order.sku, allSkus)} × {order.qty}
                     </Text>
                     <StatusTag text={orderStatusText(order)} cls={orderStatusClass(order)} />
                   </View>
+                  {isDelisted(order.sku) && (
+                    <Text className='workshop__landed-delisted'>该材质已下架，再次下单请选择上架材质</Text>
+                  )}
                   <Text className='workshop__landed-no'>订单号 {order.order_no}</Text>
                   <Text className='workshop__landed-time'>{formatTime(order.created_at)}</Text>
                 </View>
@@ -586,17 +603,28 @@ export default function WorkshopPage() {
                     </View>
                   </View>
                   <View className='ws-order-skus'>
-                    {[
-                      { id: 'pvc-frost', label: '磨砂半透碰头卡', desc: '细腻磨砂质感，不易留指纹' },
-                      { id: 'pvc-clear', label: '高透 PVC 碰头卡', desc: '高透明基材，通透轻盈' },
-                    ].map((opt) => (
+                    {!!skuId && !isEnabled(skuId) && (
+                      <View className='ws-order-sku ws-order-sku--active ws-order-sku--delisted'>
+                        <View className='ws-order-sku__name-row'>
+                          <Text className='ws-order-sku__name'>{skuName(skuId, allSkus)}</Text>
+                          <Text className='ws-order-sku__tag'>已下架</Text>
+                        </View>
+                        <Text className='ws-order-sku__desc'>该材质已下架或暂不可选，请重新选择上架材质</Text>
+                      </View>
+                    )}
+                    {skus.map((s) => (
                       <View
-                        key={opt.id}
-                        className={`ws-order-sku ${skuId === opt.id ? 'ws-order-sku--active' : ''}`}
-                        onClick={() => setSkuId(opt.id)}
+                        key={s.sku_id}
+                        className={`ws-order-sku ${skuId === s.sku_id ? 'ws-order-sku--active' : ''}`}
+                        onClick={() => setSkuId(s.sku_id)}
                       >
-                        <Text className='ws-order-sku__name'>{opt.label}</Text>
-                        <Text className='ws-order-sku__desc'>{opt.desc}</Text>
+                        <Text className='ws-order-sku__name'>{s.name}</Text>
+                        {!!skuDescription(s) && (
+                          <Text className='ws-order-sku__desc'>{skuDescription(s)}</Text>
+                        )}
+                        <Text className='ws-order-sku__price'>
+                          ¥{formatYuan(resolveSkuUnitPrice(s, fallbackUnitPrice))}/张
+                        </Text>
                       </View>
                     ))}
                   </View>
@@ -617,12 +645,17 @@ export default function WorkshopPage() {
                       </Button>
                     </View>
                   </View>
+                  {quickOrderAmount !== null && (
+                    <Text className='ws-order-estimate'>
+                      预估商品金额 ¥{formatYuan(quickOrderAmount)}，实际金额以服务端结算为准
+                    </Text>
+                  )}
                   <Button
-                    className={`pt-btn-primary ${checkingOrder ? 'btn--disabled' : ''}`}
-                    disabled={checkingOrder}
+                    className={`pt-btn-primary ${checkingOrder || quickOrderInvalid ? 'btn--disabled' : ''}`}
+                    disabled={checkingOrder || quickOrderInvalid}
                     onClick={confirmQuickOrder}
                   >
-                    填写地址并下单
+                    {quickOrderInvalid ? '请重新选择上架材质' : '填写地址并下单'}
                   </Button>
                 </View>
               )}
