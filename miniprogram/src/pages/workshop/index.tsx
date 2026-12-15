@@ -3,9 +3,10 @@ import Taro, { useDidShow } from '@tarojs/taro'
 import { useState } from 'react'
 import { getDesigns, runDesignPrecheck } from '@/api/design'
 import { getOrders } from '@/api/order'
-import type { Design, Order, PrecheckItem, PrintRequirements } from '@/api/types'
+import { getProfiles } from '@/api/profile'
+import type { Design, GridArtwork, IdentityAssets, Order, PrintRequirements, Profile } from '@/api/types'
 import ArtworkThumb from '@/components/ArtworkThumb'
-import PtIcon, { IconName } from '@/components/PtIcon'
+import PtIcon from '@/components/PtIcon'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
 import { syncTabBarSelected } from '@/custom-tab-bar/tabs'
@@ -13,6 +14,7 @@ import { requireAuth } from '@/utils/auth'
 import { formatTime, formatYuan, orderStatusClass, orderStatusText } from '@/utils/format'
 import {
   DEFAULT_REQUIREMENTS,
+  emptyGridArtwork,
   hasPrecheckError,
   isGridArtwork,
   loadPrintRequirements,
@@ -21,36 +23,58 @@ import {
   PRINT_PALETTES,
   readLocalDesigns,
   savePrintRequirements,
+  seedGridItems,
+  seedGridItemsFromProfile,
   TEMPLATE_SERIES,
   TemplateSeries,
 } from '@/utils/printGrid'
+import { getIdentityAssets } from '@/api/user'
 import { skuName } from '@/config/skus'
+import GridCardView from '@/pages/workshop-designer/GridCardView'
 import './index.scss'
 
-type SheetKind = 'needs' | 'templates' | 'tutorial' | 'service' | 'order' | null
+type SheetKind = 'tutorial' | 'service' | 'order' | 'pick-profile' | 'preview-series' | null
 type ServiceKind = 'ai' | 'designer' | 'skill'
 
 const SERVICE_COPY: Record<ServiceKind, { title: string; desc: string; memberOnly?: boolean }> = {
   ai: {
     title: 'AI 抽卡／设计',
-    desc: '提交用途与预算后，审核需求与额度生成候选方案；选定后可继续进入网格或自由编辑器微调，提交印刷前再次确认用途。',
+    desc: '填写用途与偏好后，可由 AI 辅助生成排版与配色建议；选定后可继续进入网格或自由编辑器微调，提交印刷前再次确认用途。',
   },
   designer: {
     title: '联系设计师',
-    desc: '先确认将提供的资料与参考说明，再进入接待。企业微信、客服或站内工单通道接入中，当前为服务说明预览。',
+    desc: '可请设计师协助排版或处理预检问题。先保存你的印刷需求（选填），企业微信、客服或站内工单通道接入中。',
   },
   skill: {
-    title: '使用 Skill',
-    desc: '通过可复用 Skill 自动完成排版与配色。需先确认能力、权限和费用；托管／安装位置与会员规则以正式开通页为准。',
+    title: '使用名片设计 Skill',
+    desc: '会员可使用名片设计 Skill，通过可复用 Skill 自动完成排版与配色。托管／安装位置与会员规则以正式开通页为准。',
     memberOnly: true,
   },
+}
+
+const SAMPLE_ASSETS: IdentityAssets = {
+  name: '林岚蓝',
+  role: '产品设计师',
+  org: '碰头工作室',
+  bio: '',
+  phone: '138 0000 0000',
+  wechat: 'pengtou_demo',
+  email: 'hello@pengtou.cn',
+  douyin: '',
+  red: '',
+  website: '',
+  avatar: '',
+  brand_logo: '',
 }
 
 export default function WorkshopPage() {
   const [requirements, setRequirements] = useState<PrintRequirements>(DEFAULT_REQUIREMENTS)
   const [draftReq, setDraftReq] = useState<PrintRequirements>(DEFAULT_REQUIREMENTS)
+  const [assets, setAssets] = useState<IdentityAssets | null>(null)
+  const [profiles, setProfiles] = useState<Profile[]>([])
   const [sheet, setSheet] = useState<SheetKind>(null)
-  const [serviceKind, setServiceKind] = useState<ServiceKind>('ai')
+  const [serviceKind, setServiceKind] = useState<ServiceKind>('designer')
+  const [previewSeries, setPreviewSeries] = useState<TemplateSeries | null>(null)
   const [designs, setDesigns] = useState<Design[]>([])
   const [orders, setOrders] = useState<Order[]>([])
   const [orderDesign, setOrderDesign] = useState<Design | null>(null)
@@ -59,12 +83,16 @@ export default function WorkshopPage() {
   const [checkingOrder, setCheckingOrder] = useState(false)
 
   const loadData = async () => {
-    const [remoteDesigns, orderPage] = await Promise.all([
+    const [remoteDesigns, orderPage, myProfiles, myAssets] = await Promise.all([
       getDesigns(),
       getOrders(1, 50).catch(() => ({ list: [], total: 0, page: 1, size: 50 })),
+      getProfiles().catch(() => []),
+      getIdentityAssets().catch(() => null),
     ])
     setDesigns(mergeDesignLists(remoteDesigns, readLocalDesigns()))
     setOrders(orderPage.list)
+    setProfiles(myProfiles)
+    setAssets(myAssets)
   }
 
   useDidShow(() => {
@@ -76,27 +104,41 @@ export default function WorkshopPage() {
     loadData()
   })
 
-  const openNeeds = () => {
-    setDraftReq(requirements)
-    setSheet('needs')
+  const previewAssets: IdentityAssets = {
+    ...SAMPLE_ASSETS,
+    ...(assets || {}),
+    name: assets?.name || SAMPLE_ASSETS.name,
+    role: assets?.role || SAMPLE_ASSETS.role,
+    org: assets?.org || SAMPLE_ASSETS.org,
   }
 
-  const confirmNeeds = () => {
-    const next: PrintRequirements = {
-      use: draftReq.use.trim(),
-      budget: draftReq.budget.trim(),
-      paper: draftReq.paper || '未选',
-      reference: draftReq.reference.trim(),
-    }
-    savePrintRequirements(next)
-    setRequirements(next)
-    setSheet('templates')
+  const buildSeriesArtwork = (series: TemplateSeries): GridArtwork => {
+    const aw = emptyGridArtwork(requirements, series.key)
+    aw.front = seedGridItems(series.key, 'portrait', previewAssets)
+    return aw
+  }
+
+  const buildProfileArtwork = (card: Profile): GridArtwork => {
+    const seeded = seedGridItemsFromProfile(card, 'minimal', previewAssets)
+    const aw = emptyGridArtwork(requirements, 'minimal')
+    aw.orientation = seeded.orientation
+    aw.palette = seeded.palette
+    aw.front = seeded.items
+    return aw
   }
 
   const goSeries = (series: TemplateSeries) => {
     setSheet(null)
+    setPreviewSeries(null)
     Taro.navigateTo({
       url: `/pages/workshop-designer/index?new=1&mode=grid&series=${encodeURIComponent(series.key)}`,
+    })
+  }
+
+  const goFromProfile = (card: Profile) => {
+    setSheet(null)
+    Taro.navigateTo({
+      url: `/pages/workshop-designer/index?new=1&mode=grid&fromProfile=${card.profile_id}`,
     })
   }
 
@@ -137,7 +179,20 @@ export default function WorkshopPage() {
 
   const openService = (kind: ServiceKind) => {
     setServiceKind(kind)
+    setDraftReq(requirements)
     setSheet('service')
+  }
+
+  const confirmNeeds = () => {
+    const next: PrintRequirements = {
+      use: draftReq.use.trim(),
+      budget: draftReq.budget.trim(),
+      paper: draftReq.paper || '未选',
+      reference: draftReq.reference.trim(),
+    }
+    savePrintRequirements(next)
+    setRequirements(next)
+    Taro.showToast({ title: '需求已保存', icon: 'success' })
   }
 
   const designTitle = (design: Design): string => {
@@ -165,61 +220,82 @@ export default function WorkshopPage() {
         <View className='workshop__header'>
           <View>
             <Text className='workshop__title'>名片工坊</Text>
-            <Text className='workshop__subtitle'>先确认你想印什么，再选模板或设计服务。</Text>
+            <Text className='workshop__subtitle'>选择模板或设计服务，把名片印成作品。</Text>
           </View>
-          <View
-            className='workshop__member-pill'
-            onClick={() => Taro.navigateTo({ url: '/pages/membership/index' })}
-          >
-            <PtIcon name='workshop-membership' size={28} color='#8C6D3F' />
-            <Text>会员</Text>
-          </View>
-        </View>
-
-        <View className='workshop__hero pt-glass'>
-          <Button className='pt-btn-primary' onClick={openNeeds}>
-            <PtIcon name='workshop-print' size={34} color='#FFFFFF' />
-            <Text>开始制卡</Text>
-          </Button>
-          <View className='workshop__quick-links'>
-            <View className='workshop__quick-link' onClick={() => setSheet('tutorial')}>
-              <PtIcon name='workshop-grid' size={32} color='var(--supporting)' />
-              <Text>新手教学</Text>
-            </View>
+          <View className='workshop__header-right'>
+            <Text className='workshop__help-link' onClick={() => setSheet('tutorial')}>
+              教学
+            </Text>
             <View
-              className='workshop__quick-link'
-              onClick={() => Taro.navigateTo({ url: '/pages/profile-edit/index' })}
+              className='workshop__member-pill'
+              onClick={() => Taro.navigateTo({ url: '/pages/membership/index' })}
             >
-              <PtIcon name='nav-account' size={32} color='var(--supporting)' />
-              <Text>个人信息</Text>
+              <PtIcon name='workshop-membership' size={28} color='#8C6D3F' />
+              <Text>会员</Text>
             </View>
           </View>
-          {(requirements.use || requirements.budget || requirements.paper !== '未选') && (
-            <View className='workshop__req-summary'>
-              <Text className='workshop__req-tag'>上次需求</Text>
-              <Text className='workshop__req-text'>
-                {requirements.use || '未填用途'} · {requirements.budget || '未填预算'} · {requirements.paper}
-              </Text>
-            </View>
-          )}
         </View>
 
+        {/* 对齐 V7 主原型：顶部双卡片「联系设计师 / 使用名片设计 Skill」 */}
+        <View className='workshop__duo'>
+          <View className='workshop__duo-card pt-glass' onClick={() => openService('designer')}>
+            <PtIcon name='workshop-designer' size={44} color='#245778' />
+            <Text className='workshop__duo-title'>联系设计师</Text>
+            <Text className='workshop__duo-desc'>协助排版与预检处理</Text>
+          </View>
+          <View className='workshop__duo-card pt-glass' onClick={() => openService('skill')}>
+            <View className='row--between workshop__duo-icon-row'>
+              <PtIcon name='workshop-membership' size={44} color='#8C6D3F' />
+              <Text className='workshop__member-badge'>会员可用</Text>
+            </View>
+            <Text className='workshop__duo-title'>使用名片设计 Skill</Text>
+            <Text className='workshop__duo-desc'>辅助设计与智能配色</Text>
+          </View>
+        </View>
+
+        {/* 使用已有电子名片作为纸质名片 */}
+        <View className='workshop__reuse pt-glass' onClick={() => setSheet('pick-profile')}>
+          <View className='workshop__reuse-icon'>
+            <PtIcon name='switch-horizontal' size={40} color='#245778' />
+          </View>
+          <View className='workshop__reuse-info'>
+            <Text className='workshop__reuse-title'>使用已有电子名片制卡</Text>
+            <Text className='workshop__reuse-desc'>带入名片资料、横竖版与相近配色，微调后即可印刷</Text>
+          </View>
+          <PtIcon name='next' size={32} color='var(--supporting)' />
+        </View>
+
+        {/* 对齐 V7 主原型：名片系列直接平铺在首页 */}
         <View className='workshop__section'>
-          <Text className='workshop__section-title'>设计服务</Text>
-          <View className='workshop__services'>
-            {([
-              { key: 'ai', label: 'AI 抽卡／设计', icon: 'workshop-ai' },
-              { key: 'designer', label: '联系设计师', icon: 'workshop-designer' },
-              { key: 'skill', label: '使用 Skill', icon: 'workshop-membership', member: true },
-            ] as { key: ServiceKind; label: string; icon: IconName; member?: boolean }[]).map((svc) => (
-              <View key={svc.key} className='workshop__service pt-glass' onClick={() => openService(svc.key)}>
-                <PtIcon name={svc.icon} size={40} color='var(--supporting)' />
-                <View className='workshop__service-label'>
-                  <Text>{svc.label}</Text>
-                  {svc.member && <Text className='workshop__member-badge'>会员可用</Text>}
+          <View className='row--between workshop__section-head'>
+            <Text className='workshop__section-title'>名片系列</Text>
+            <Text className='workshop__section-count'>点击预览并使用</Text>
+          </View>
+          <View className='workshop__series-grid'>
+            {TEMPLATE_SERIES.map((series) => {
+              const aw = buildSeriesArtwork(series)
+              return (
+                <View
+                  key={series.key}
+                  className='workshop__series-card pt-glass'
+                  onClick={() => {
+                    setPreviewSeries(series)
+                    setSheet('preview-series')
+                  }}
+                >
+                  <View className='workshop__series-thumb'>
+                    <GridCardView artwork={aw} side='front' assets={previewAssets} stageId={`thumb-${series.key}`} />
+                  </View>
+                  <Text className='workshop__series-name'>{series.name}</Text>
+                  <Text className='workshop__series-desc'>{series.desc}</Text>
                 </View>
-              </View>
-            ))}
+              )
+            })}
+            <View className='workshop__series-card workshop__series-card--ai pt-glass' onClick={() => openService('ai')}>
+              <PtIcon name='workshop-ai' size={52} color='#245778' />
+              <Text className='workshop__series-name'>AI 抽卡／设计</Text>
+              <Text className='workshop__series-desc'>描述用途，获取排版与配色建议</Text>
+            </View>
           </View>
         </View>
 
@@ -231,7 +307,7 @@ export default function WorkshopPage() {
           {designs.length === 0 ? (
             <View className='workshop__empty pt-glass'>
               <Text>还没有保存的设计</Text>
-              <Text className='workshop__empty-hint'>点击「开始制卡」，从需求到网格排版只需几步</Text>
+              <Text className='workshop__empty-hint'>从上方名片系列或已有电子名片开始设计</Text>
             </View>
           ) : (
             <ScrollView scrollX className='workshop__design-scroll' enhanced showScrollbar={false}>
@@ -298,11 +374,11 @@ export default function WorkshopPage() {
           <View className='ws-sheet' onClick={(e) => e.stopPropagation()}>
             <View className='ws-sheet__header'>
               <Text className='ws-sheet__title'>
-                {sheet === 'needs' && '制卡需求'}
-                {sheet === 'templates' && '选择静态模板系列'}
                 {sheet === 'tutorial' && '新手教学 · 网格排版'}
                 {sheet === 'service' && SERVICE_COPY[serviceKind].title}
                 {sheet === 'order' && '选择材质与数量'}
+                {sheet === 'pick-profile' && '选择要印刷的电子名片'}
+                {sheet === 'preview-series' && previewSeries?.name}
               </Text>
               <Text className='ws-sheet__close' onClick={() => setSheet(null)}>
                 关闭
@@ -310,74 +386,69 @@ export default function WorkshopPage() {
             </View>
 
             <ScrollView scrollY className='ws-sheet__body'>
-              {sheet === 'needs' && (
+              {sheet === 'pick-profile' && (
                 <View>
-                  <View className='form-item'>
-                    <Text className='form-item__label'>用途</Text>
-                    <Input
-                      className='form-item__input'
-                      placeholder='例如活动现场交换'
-                      value={draftReq.use}
-                      onInput={(e) => setDraftReq({ ...draftReq, use: e.detail.value })}
-                    />
-                  </View>
-                  <View className='form-item'>
-                    <Text className='form-item__label'>预算</Text>
-                    <Input
-                      className='form-item__input'
-                      placeholder='例如 300 元以内'
-                      value={draftReq.budget}
-                      onInput={(e) => setDraftReq({ ...draftReq, budget: e.detail.value })}
-                    />
-                  </View>
-                  <View className='form-item'>
-                    <Text className='form-item__label'>纸张质感</Text>
-                    <View className='ws-sheet__chips'>
-                      {PAPER_OPTIONS.map((paper) => (
-                        <View
-                          key={paper}
-                          className={`ws-sheet__chip ${draftReq.paper === paper ? 'ws-sheet__chip--active' : ''}`}
-                          onClick={() => setDraftReq({ ...draftReq, paper })}
-                        >
-                          {paper}
-                        </View>
-                      ))}
+                  <Text className='ws-sheet__hint'>选择一张电子名片，自动带入字段、横竖版与相近印刷配色：</Text>
+                  {profiles.length === 0 ? (
+                    <View className='ws-pick-empty'>
+                      <Text>你还没有电子名片，先创建一张吧。</Text>
+                      <Button
+                        className='pt-btn-primary ws-pick-empty__btn'
+                        onClick={() => {
+                          setSheet(null)
+                          Taro.navigateTo({ url: '/pages/profile-edit/index?create=1' })
+                        }}
+                      >
+                        去创建电子名片
+                      </Button>
                     </View>
-                  </View>
-                  <View className='form-item'>
-                    <Text className='form-item__label'>参考说明</Text>
-                    <Textarea
-                      className='form-item__input ws-sheet__textarea'
-                      placeholder='想突出的字段、喜欢的风格或参考链接'
-                      value={draftReq.reference}
-                      maxlength={1000}
-                      onInput={(e) => setDraftReq({ ...draftReq, reference: e.detail.value })}
-                    />
-                  </View>
-                  <Button className='pt-btn-primary' onClick={confirmNeeds}>
-                    继续选模板
-                  </Button>
+                  ) : (
+                    profiles.map((card) => {
+                      const aw = buildProfileArtwork(card)
+                      return (
+                        <View key={card.profile_id} className='ws-pick-card' onClick={() => goFromProfile(card)}>
+                          <View className='ws-pick-card__thumb'>
+                            <GridCardView
+                              artwork={aw}
+                              side='front'
+                              assets={previewAssets}
+                              stageId={`pick-${card.profile_id}`}
+                            />
+                          </View>
+                          <View className='ws-pick-card__info'>
+                            <View className='row' style={{ gap: '10rpx' }}>
+                              <Text className='ws-pick-card__name'>{card.display_name || '未命名名片'}</Text>
+                              {card.is_active && <Text className='ws-pick-card__badge'>当前使用</Text>}
+                            </View>
+                            <Text className='ws-pick-card__meta'>
+                              {[card.title, card.company].filter(Boolean).join(' · ') || '点击带入这张名片制卡'}
+                            </Text>
+                          </View>
+                          <PtIcon name='next' size={30} color='var(--supporting)' />
+                        </View>
+                      )
+                    })
+                  )}
                 </View>
               )}
 
-              {sheet === 'templates' && (
+              {sheet === 'preview-series' && previewSeries && (
                 <View>
-                  <Text className='ws-sheet__hint'>已保存制卡需求，选择一款系列开始正背网格设计：</Text>
-                  {TEMPLATE_SERIES.map((series) => {
-                    const palette = PRINT_PALETTES[series.palette]
-                    return (
-                      <View key={series.key} className='ws-template' onClick={() => goSeries(series)}>
-                        <View className='ws-template__swatch' style={{ background: palette.paper, color: palette.ink }}>
-                          <View style={{ background: palette.accent }} />
-                        </View>
-                        <View className='ws-template__info'>
-                          <Text className='ws-template__name'>{series.name}</Text>
-                          <Text className='ws-template__desc'>{series.desc}</Text>
-                        </View>
-                        <PtIcon name='next' size={30} color='var(--supporting)' />
-                      </View>
-                    )
-                  })}
+                  <View className='ws-series-preview'>
+                    <GridCardView
+                      artwork={buildSeriesArtwork(previewSeries)}
+                      side='front'
+                      assets={previewAssets}
+                      stageId={`preview-${previewSeries.key}`}
+                    />
+                  </View>
+                  <Text className='ws-series-preview__desc'>{previewSeries.desc}</Text>
+                  <Text className='ws-series-preview__meta'>
+                    默认配色：{PRINT_PALETTES[previewSeries.palette].name} · 竖版 54×85mm（可切横版与自由模式）
+                  </Text>
+                  <Button className='pt-btn-primary' onClick={() => goSeries(previewSeries)}>
+                    使用这个模板
+                  </Button>
                 </View>
               )}
 
@@ -419,8 +490,8 @@ export default function WorkshopPage() {
                       </Text>
                     </View>
                   </View>
-                  <Button className='pt-btn-primary' onClick={openNeeds}>
-                    开始制卡
+                  <Button className='pt-btn-primary' onClick={() => setSheet('pick-profile')}>
+                    选择电子名片开始
                   </Button>
                 </View>
               )}
@@ -434,13 +505,10 @@ export default function WorkshopPage() {
                     </View>
                   )}
                   <Text className='ws-service-desc'>{SERVICE_COPY[serviceKind].desc}</Text>
-                  <View className='ws-service-req'>
-                    <Text>用途：{requirements.use || '待填'}</Text>
-                    <Text>预算：{requirements.budget || '待填'} · 纸张：{requirements.paper}</Text>
-                  </View>
+
                   {serviceKind === 'skill' ? (
                     <Button
-                      className='pt-btn-primary'
+                      className='pt-btn-primary ws-service-cta'
                       onClick={() => {
                         setSheet(null)
                         Taro.navigateTo({ url: '/pages/membership/index' })
@@ -449,9 +517,60 @@ export default function WorkshopPage() {
                       查看会员权益
                     </Button>
                   ) : (
-                    <Button className='pt-btn-primary' onClick={() => setSheet(null)}>
-                      我知道了
-                    </Button>
+                    <View className='ws-service-form'>
+                      <Text className='ws-service-form__title'>印刷需求（选填，保存后供设计与服务参考）</Text>
+                      <View className='form-item'>
+                        <Text className='form-item__label'>用途</Text>
+                        <Input
+                          className='form-item__input'
+                          placeholder='例如活动现场交换'
+                          value={draftReq.use}
+                          onInput={(e) => setDraftReq({ ...draftReq, use: e.detail.value })}
+                        />
+                      </View>
+                      <View className='form-item'>
+                        <Text className='form-item__label'>预算</Text>
+                        <Input
+                          className='form-item__input'
+                          placeholder='例如 300 元以内'
+                          value={draftReq.budget}
+                          onInput={(e) => setDraftReq({ ...draftReq, budget: e.detail.value })}
+                        />
+                      </View>
+                      <View className='form-item'>
+                        <Text className='form-item__label'>纸张质感</Text>
+                        <View className='ws-sheet__chips'>
+                          {PAPER_OPTIONS.map((paper) => (
+                            <View
+                              key={paper}
+                              className={`ws-sheet__chip ${draftReq.paper === paper ? 'ws-sheet__chip--active' : ''}`}
+                              onClick={() => setDraftReq({ ...draftReq, paper })}
+                            >
+                              {paper}
+                            </View>
+                          ))}
+                        </View>
+                      </View>
+                      <View className='form-item'>
+                        <Text className='form-item__label'>参考说明</Text>
+                        <Textarea
+                          className='form-item__input ws-sheet__textarea'
+                          placeholder='想突出的字段、喜欢的风格或参考链接'
+                          value={draftReq.reference}
+                          maxlength={1000}
+                          onInput={(e) => setDraftReq({ ...draftReq, reference: e.detail.value })}
+                        />
+                      </View>
+                      <Button className='pt-btn-primary' onClick={confirmNeeds}>
+                        保存需求
+                      </Button>
+                      <Button
+                        className='btn btn--ghost ws-service-cta'
+                        onClick={() => setSheet('pick-profile')}
+                      >
+                        选择模板开始设计
+                      </Button>
+                    </View>
                   )}
                 </View>
               )}

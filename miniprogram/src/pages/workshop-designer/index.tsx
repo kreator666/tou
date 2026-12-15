@@ -3,7 +3,7 @@ import Taro, { useReady } from '@tarojs/taro'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getDesigns, getTemplates, runDesignPrecheck, saveDesign } from '@/api/design'
 import { uploadImage } from '@/api/media'
-import { getMyProfile } from '@/api/profile'
+import { getMyProfile, getProfiles } from '@/api/profile'
 import { getIdentityAssets } from '@/api/user'
 import type {
   Artwork,
@@ -42,6 +42,7 @@ import {
   recommendPalette,
   rotateGridItems,
   seedGridItems,
+  seedGridItemsFromProfile,
   TEMPLATE_SERIES,
 } from '@/utils/printGrid'
 import { getTemplatePreset } from '@/utils/templatePresets'
@@ -182,10 +183,37 @@ export default function WorkshopDesignerPage() {
         const seriesKey = params.series || 'minimal'
         const seriesTplId = TEMPLATE_SERIES.find((s) => s.key === seriesKey)?.templateId || 1
         setTemplateId(seriesTplId)
-        const nextGrid = emptyGridArtwork(loadPrintRequirements(), seriesKey)
-        nextGrid.front = seedGridItems(seriesKey, 'portrait', userAssets)
         const tpl = tpls.find((t) => t.template_id === seriesTplId) || tpls[0]
         if (tpl) setTemplate(tpl)
+
+        if (params.fromProfile) {
+          // 使用已有电子名片制卡：带入该名片的字段、覆盖文字、横竖版与相近印刷配色
+          const cards = await getProfiles().catch(() => [])
+          if (cancelled) return
+          const sourceCard =
+            cards.find((c) => String(c.profile_id) === String(params.fromProfile)) || profile
+          if (sourceCard) {
+            const seeded = seedGridItemsFromProfile(sourceCard, seriesKey, userAssets)
+            const nextGrid = emptyGridArtwork(loadPrintRequirements(), seriesKey)
+            nextGrid.orientation = seeded.orientation
+            nextGrid.palette = seeded.palette
+            nextGrid.front = seeded.items
+            setAssets(seeded.assets)
+            setProfileName(seeded.assets.name || '碰头用户')
+            setGrid(nextGrid)
+            setSelectedId(nextGrid.front[0]?.id || 'name')
+            if (nextGrid.front[0]) {
+              setDirection(nextGrid.front[0].direction)
+              setSpan(nextGrid.front[0].w)
+            }
+            setReady(true)
+            Taro.showToast({ title: `已带入「${seeded.assets.name || '电子名片'}」`, icon: 'none' })
+            return
+          }
+        }
+
+        const nextGrid = emptyGridArtwork(loadPrintRequirements(), seriesKey)
+        nextGrid.front = seedGridItems(seriesKey, 'portrait', userAssets)
         setGrid(nextGrid)
         setSelectedId(nextGrid.front[0]?.id || 'name')
         if (nextGrid.front[0]) {

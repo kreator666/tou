@@ -11,6 +11,7 @@ import type {
   IdentityAssets,
   PrecheckItem,
   PrintRequirements,
+  Profile,
 } from '@/api/types'
 
 export interface PrintFieldDef {
@@ -340,6 +341,72 @@ export function seedGridItems(
     return rotateGridItems(portraitItems, 'portrait', 'landscape')
   }
   return portraitItems
+}
+
+/** 将 V7 电子名片动态主题映射到最接近的印刷配色（0-9） */
+export function mapThemeToPalette(themeKey?: string): number {
+  switch (themeKey) {
+    case 'spectrum':
+    case 'plasma':
+      return 4 // 紫苏青柠
+    case 'blueArc':
+      return 8 // 午夜霓虹
+    case 'flow':
+    case 'tide':
+    case 'sinkingTide':
+      return 1 // 海盐蓝莓
+    case 'sunset':
+      return 2 // 柑橘汽水
+    case 'coralGlow':
+    case 'redCurrent':
+      return 3 // 树莓奶油
+    case 'mountain':
+      return 6 // 陶土青瓷
+    default:
+      return 0
+  }
+}
+
+/**
+ * 使用已有电子名片生成纸质名片初稿：
+ * 带入名片自身的姓名/职位/公司/简介/头像/联系方式（含卡面字段覆盖文字），
+ * 沿用名片横竖版方向，并将动态主题映射为相近的印刷配色。
+ */
+export function seedGridItemsFromProfile(
+  profile: Profile,
+  seriesKey: string,
+  fallbackAssets?: IdentityAssets | null
+): { assets: IdentityAssets; items: GridItem[]; orientation: CardOrientation; palette: number } {
+  const contactOf = (type: string) =>
+    profile.contacts?.find((c) => c.type === type && c.visibility !== 'private')?.value || ''
+  const overrides: Record<string, string> = {}
+  for (const item of profile.layout_items || []) {
+    if (item.field && !item.hidden && typeof item.text === 'string' && item.text.trim()) {
+      overrides[item.field] = item.text.trim()
+    }
+  }
+  const pick = (key: keyof IdentityAssets, cardVal?: string) =>
+    overrides[key] ?? (cardVal?.trim() || (fallbackAssets?.[key] as string) || '')
+
+  const merged: IdentityAssets = {
+    name: pick('name', profile.display_name),
+    role: pick('role', profile.title),
+    org: pick('org', profile.company),
+    bio: pick('bio', profile.bio),
+    phone: pick('phone', contactOf('phone')),
+    wechat: pick('wechat', contactOf('wechat')),
+    email: pick('email', contactOf('email')),
+    douyin: fallbackAssets?.douyin || '',
+    red: fallbackAssets?.red || '',
+    website: fallbackAssets?.website || '',
+    avatar: profile.avatar || fallbackAssets?.avatar || '',
+    brand_logo: fallbackAssets?.brand_logo || '',
+  }
+
+  const orientation: CardOrientation = profile.orientation === 'landscape' ? 'landscape' : 'portrait'
+  const palette = mapThemeToPalette(profile.theme_key)
+  const items = seedGridItems(seriesKey, orientation, merged)
+  return { assets: merged, items, orientation, palette }
 }
 
 /** AI 推荐配色（与打印工作台一致的本地关键词规则） */
