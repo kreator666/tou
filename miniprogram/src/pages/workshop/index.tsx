@@ -9,8 +9,10 @@ import ArtworkThumb from '@/components/ArtworkThumb'
 import PtIcon from '@/components/PtIcon'
 import StatusTag from '@/components/StatusTag'
 import ThemeRoot from '@/components/ThemeRoot'
+import V7CardFace from '@/components/V7CardFace'
 import { syncTabBarSelected } from '@/custom-tab-bar/tabs'
 import { requireAuth } from '@/utils/auth'
+import { ensureLayoutItems, profileToFields } from '@/utils/cardLayout'
 import { formatTime, formatYuan, orderStatusClass, orderStatusText } from '@/utils/format'
 import {
   DEFAULT_REQUIREMENTS,
@@ -24,7 +26,6 @@ import {
   readLocalDesigns,
   savePrintRequirements,
   seedGridItems,
-  seedGridItemsFromProfile,
   TEMPLATE_SERIES,
   TemplateSeries,
 } from '@/utils/printGrid'
@@ -115,15 +116,6 @@ export default function WorkshopPage() {
   const buildSeriesArtwork = (series: TemplateSeries): GridArtwork => {
     const aw = emptyGridArtwork(requirements, series.key)
     aw.front = seedGridItems(series.key, 'portrait', previewAssets)
-    return aw
-  }
-
-  const buildProfileArtwork = (card: Profile): GridArtwork => {
-    const seeded = seedGridItemsFromProfile(card, 'minimal', previewAssets)
-    const aw = emptyGridArtwork(requirements, 'minimal')
-    aw.orientation = seeded.orientation
-    aw.palette = seeded.palette
-    aw.front = seeded.items
     return aw
   }
 
@@ -404,25 +396,34 @@ export default function WorkshopPage() {
                     </View>
                   ) : (
                     profiles.map((card) => {
-                      const aw = buildProfileArtwork(card)
+                      const ori = card.orientation === 'landscape' ? 'landscape' : 'portrait'
                       return (
                         <View key={card.profile_id} className='ws-pick-card' onClick={() => goFromProfile(card)}>
-                          <View className='ws-pick-card__thumb'>
-                            <GridCardView
-                              artwork={aw}
-                              side='front'
-                              assets={previewAssets}
-                              stageId={`pick-${card.profile_id}`}
-                            />
+                          <View className={`ws-pick-card__thumb ws-pick-card__thumb--${ori}`}>
+                            <View className='ws-pick-card__thumb-inner'>
+                              <V7CardFace
+                                items={ensureLayoutItems(card.layout_preset, card.layout_items, ori)}
+                                fields={profileToFields(card, assets)}
+                                mode={card.layout_mode || 'free'}
+                                orientation={ori}
+                                themeKey={card.theme_key || 'flow'}
+                                surfaceConfig={card.surface_config}
+                                avatarUrl={card.avatar}
+                                avatarConfig={card.avatar_config}
+                                showPrefixes={card.show_prefixes}
+                                staticFrame
+                              />
+                            </View>
                           </View>
                           <View className='ws-pick-card__info'>
-                            <View className='row' style={{ gap: '10rpx' }}>
+                            <View className='ws-pick-card__name-row'>
                               <Text className='ws-pick-card__name'>{card.display_name || '未命名名片'}</Text>
                               {card.is_active && <Text className='ws-pick-card__badge'>当前使用</Text>}
                             </View>
                             <Text className='ws-pick-card__meta'>
                               {[card.title, card.company].filter(Boolean).join(' · ') || '点击带入这张名片制卡'}
                             </Text>
+                            <Text className='ws-pick-card__hint'>点击带入资料与配色制卡</Text>
                           </View>
                           <PtIcon name='next' size={30} color='var(--supporting)' />
                         </View>

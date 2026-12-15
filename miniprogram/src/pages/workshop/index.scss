@@ -594,19 +594,33 @@
 .ws-pick-card {
   display: flex;
   align-items: center;
-  gap: 18rpx;
+  gap: 20rpx;
   padding: 20rpx;
-  margin-bottom: 16rpx;
+  margin-bottom: 18rpx;
   border-radius: 18rpx;
   border: 1rpx solid var(--border);
   background: var(--background);
 
+  /* 240rpx 宽，内部以 600rpx 基准渲染电子名片后 scale(0.4) 等比缩小，保持原版式与字号比例 */
   &__thumb {
-    width: 132rpx;
+    width: 240rpx;
+    height: 300rpx;
     flex-shrink: 0;
-    border-radius: 10rpx;
+    border-radius: 14rpx;
     overflow: hidden;
     pointer-events: none;
+    background: #0b1724;
+    box-shadow: 0 4rpx 12rpx rgba(15, 35, 52, 0.12);
+
+    &--landscape {
+      height: 154rpx;
+    }
+  }
+
+  &__thumb-inner {
+    width: 600rpx;
+    transform: scale(0.4);
+    transform-origin: top left;
   }
 
   &__info {
@@ -614,7 +628,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 8rpx;
+    gap: 10rpx;
+  }
+
+  &__name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10rpx;
   }
 
   &__name {
@@ -629,12 +650,18 @@
     background: var(--tab-top);
     color: var(--cta);
     font-size: 18rpx;
+    white-space: nowrap;
   }
 
   &__meta {
     font-size: var(--font-xs);
     color: var(--supporting);
-    line-height: 1.4;
+    line-height: 1.45;
+  }
+
+  &__hint {
+    font-size: 20rpx;
+    color: var(--cta);
   }
 }
 
