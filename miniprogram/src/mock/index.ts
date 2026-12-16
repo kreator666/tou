@@ -25,6 +25,8 @@ import {
   Template,
   ThemeInfo,
   User,
+  VirtualPayPrepareResult,
+  VirtualPayQueryResult,
 } from '@/api/types'
 import { resolveSkuUnitPrice } from '@/config/skus'
 import { ensureLayoutItems, profileToFields } from '@/utils/cardLayout'
@@ -51,6 +53,8 @@ interface MockDb {
   config: PublicConfig
   orders: Order[]
   cards: PhysicalCard[]
+  /** 虚拟支付订单（out_trade_no -> 订单记录，基础 mock 恒为未支付） */
+  virtual_orders: Record<string, { out_trade_no: string; sku_id: string; paid: boolean; created_at: string }>
   seq: number
 }
 
@@ -120,6 +124,10 @@ function seed(): MockDb {
       public_token: 'MockUserToken9Ab3Cd4Ef',
       role: 'USER',
       status: 'NORMAL',
+      member_type: null,
+      member_since: null,
+      member_expire_at: null,
+      is_member: false,
     },
     wechat_openids: {},
     profile,
@@ -239,6 +247,7 @@ function seed(): MockDb {
         created_at: new Date().toISOString(),
       },
     ],
+    virtual_orders: {},
     seq: 3001,
   }
 }
@@ -276,8 +285,13 @@ function normalizeDb(raw: any): MockDb {
     ...raw.user,
     theme_code: raw.user?.theme_code || 'glass-day',
     public_token: raw.user?.public_token || fresh.user.public_token,
+    member_type: raw.user?.member_type ?? null,
+    member_since: raw.user?.member_since ?? null,
+    member_expire_at: raw.user?.member_expire_at ?? null,
+    is_member: raw.user?.is_member ?? false,
   }
   d.wechat_openids = raw.wechat_openids || {}
+  d.virtual_orders = raw.virtual_orders || {}
 
   const sourceList: Profile[] = Array.isArray(raw.profiles)
     ? raw.profiles
@@ -559,6 +573,23 @@ function buildPhysicalCardSkus(d: MockDb): ProductSku[] {
   ]
 }
 
+/** 会员虚拟商品 SKU（微信米大师道具 memberForever） */
+function buildMembershipSkus(): ProductSku[] {
+  return [
+    {
+      sku_id: 'memberForever',
+      name: '终生会员',
+      category: 'membership',
+      spec: '终身有效 · 代表作/视频/专属模板',
+      description: '一次开通，终身享受碰头会员权益',
+      unit_price: '0.10',
+      virtual_product_id: 'memberForever',
+      status: 'ENABLED',
+      sort: 1,
+    },
+  ]
+}
+
 interface MockRequestOptions {
   url: string
   method: string
@@ -628,14 +659,61 @@ export async function mockRequest<T>(options: MockRequestOptions): Promise<ApiEn
     return ok(cardData as T)
   }
 
-  // ---- 商品 SKU（匿名可访问，单价跟随 mock cardUnitPrice） ----
+  // ---- 商品 SKU（匿名可访问，实体卡单价跟随 mock cardUnitPrice） ----
   if (url === '/products/skus' && method === 'GET') {
     const category = data?.category || 'physical_card'
-    return ok(buildPhysicalCardSkus(d).filter((s) => s.category === category) as T)
+    const allSkus = [...buildPhysicalCardSkus(d), ...buildMembershipSkus()]
+    return ok(allSkus.filter((s) => s.category === category) as T)
   }
 
   // 以下接口需要登录态
   if (!options.token) return fail(401, '未登录或登录已过期')
+
+  // ---- 虚拟支付 ----
+  if (url === '/pay/virtual/prepare' && method === 'POST') {
+    const skuId = String(data?.sku_id || '')
+    const code = String(data?.code || '')
+    const sku = buildMembershipSkus().find((s) => s.sku_id === skuId && s.status === 'ENABLED')
+    if (!sku) return fail(404, '会员商品不存在或已下架')
+    if (!code) return fail(400, 'code 不能为空')
+    if (d.user.is_member && d.user.member_type === 'forever') {
+      return fail(400, '您已是终生会员，无需重复开通')
+    }
+    const outTradeNo = `MOCKVIRT${Date.now()}${Math.floor(Math.random() * 1000)}`
+    d.virtual_orders[outTradeNo] = { out_trade_no: outTradeNo, sku_id: skuId, paid: false, created_at: now() }
+    persist()
+    const result: VirtualPayPrepareResult = {
+      out_trade_no: outTradeNo,
+      sign_data: JSON.stringify({
+        offerId: 'mock_offer',
+        buyQuantity: 1,
+        env: 1,
+        currencyType: 'CNY',
+        productId: sku.virtual_product_id || sku.sku_id,
+        goodsPrice: Math.round(resolveSkuUnitPrice(sku) * 100),
+        outTradeNo,
+        attach: 'mock',
+      }),
+      pay_sig: 'mock_pay_sig',
+      signature: 'mock_signature',
+      mode: 'short_series_goods',
+    }
+    return ok(result as T)
+  }
+  if (url === '/pay/virtual/query' && method === 'POST') {
+    const outTradeNo = String(data?.out_trade_no || '')
+    const order = d.virtual_orders[outTradeNo]
+    if (!order) return fail(404, '虚拟支付订单不存在')
+    const result: VirtualPayQueryResult = {
+      out_trade_no: outTradeNo,
+      status: order.paid ? 'PAID' : 'CREATED',
+      paid: order.paid,
+      member_type: d.user.member_type ?? null,
+      member_expire_at: d.user.member_expire_at ?? null,
+      is_member: !!d.user.is_member,
+    }
+    return ok(result as T)
+  }
 
   // ---- 用户 ----
   if (url === '/users/me' && method === 'GET') return ok(d.user)

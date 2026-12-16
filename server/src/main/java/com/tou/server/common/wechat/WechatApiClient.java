@@ -37,17 +37,21 @@ public class WechatApiClient {
                 .build();
     }
 
-    public record WechatSession(String openid, String unionid) {
+    public record WechatSession(String openid, String unionid, String sessionKey) {
     }
 
     public record WechatAccessToken(String accessToken, long expiresIn) {
+    }
+
+    /** 米大师订单查询结果：status 0 初始化 / 1 未支付 / 2 已支付待发货 / 3 发货中 / 4 已发货 / 5、8 已退款 / 6 已关闭 */
+    public record VirtualOrder(String orderId, int status, String wxOrderId, Long paidTime) {
     }
 
     /** 个人主体或未认证小程序无 URL Scheme 生成权限（85407 / 48001） */
     public static class SchemePermissionDeniedException extends RuntimeException {
     }
 
-    /** code 换 openid/unionid；errcode != 0 或缺少 openid 时抛 400 */
+    /** code 换 openid/unionid/session_key；errcode != 0 或缺少 openid 时抛 400 */
     public WechatSession jscode2session(String code) {
         String url = baseUrl() + "/sns/jscode2session?appid=" + enc(properties.getAppid())
                 + "&secret=" + enc(properties.getSecret())
@@ -65,12 +69,59 @@ public class WechatApiClient {
                 log.warn("微信 jscode2session 失败: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
                 throw new BizException(400, "微信登录失败，请重试");
             }
-            return new WechatSession(openid, textOrNull(node, "unionid"));
+            return new WechatSession(openid, textOrNull(node, "unionid"), textOrNull(node, "session_key"));
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
             log.warn("微信 jscode2session 请求异常: {}", e.getMessage());
             throw new BizException(400, "微信登录失败，请重试");
+        }
+    }
+
+    /** 米大师 2.0 主动查单：bodyJson 为已参与 pay_sig 签名的原始请求体 */
+    public VirtualOrder queryVirtualOrder(String accessToken, String paySig, String bodyJson) {
+        String url = baseUrl() + "/xpay/query_order?access_token=" + enc(accessToken) + "&pay_sig=" + enc(paySig);
+        try {
+            JsonNode node = send(post(url, bodyJson));
+            int errcode = node.path("errcode").asInt(0);
+            if (errcode != 0) {
+                log.warn("微信 xpay/query_order 失败: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
+                throw new BizException(502, "微信订单查询失败");
+            }
+            JsonNode order = node.path("order");
+            if (!order.isObject()) {
+                log.warn("微信 xpay/query_order 缺少 order 字段");
+                throw new BizException(502, "微信订单查询失败");
+            }
+            long paidTime = order.path("paid_time").asLong(0L);
+            return new VirtualOrder(
+                    textOrNull(order, "order_id"),
+                    order.path("status").asInt(0),
+                    textOrNull(order, "wx_order_id"),
+                    paidTime > 0 ? paidTime : null);
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("微信 xpay/query_order 请求异常: {}", e.getMessage());
+            throw new BizException(502, "微信订单查询失败");
+        }
+    }
+
+    /** 米大师 2.0 通知已发货：bodyJson 为已参与 pay_sig 签名的原始请求体 */
+    public void notifyProvideGoods(String accessToken, String paySig, String bodyJson) {
+        String url = baseUrl() + "/xpay/notify_provide_goods?access_token=" + enc(accessToken) + "&pay_sig=" + enc(paySig);
+        try {
+            JsonNode node = send(post(url, bodyJson));
+            int errcode = node.path("errcode").asInt(0);
+            if (errcode != 0) {
+                log.warn("微信 xpay/notify_provide_goods 失败: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
+                throw new BizException(502, "微信发货通知失败");
+            }
+        } catch (BizException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("微信 xpay/notify_provide_goods 请求异常: {}", e.getMessage());
+            throw new BizException(502, "微信发货通知失败");
         }
     }
 

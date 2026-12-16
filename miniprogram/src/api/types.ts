@@ -32,6 +32,14 @@ export interface User {
   public_token?: string
   role: string
   status: string
+  /** 会员类型：forever=终生会员，monthly/yearly 预留 */
+  member_type?: 'forever' | 'monthly' | 'yearly' | null
+  /** 会员开通时间（ISO） */
+  member_since?: string | null
+  /** 会员到期时间（ISO，终生会员为 null） */
+  member_expire_at?: string | null
+  /** 当前是否为有效会员 */
+  is_member?: boolean
 }
 
 /** 名片基础字段的字段级可见性：公开 / 仅联系人 / 私密 */
@@ -407,6 +415,29 @@ export interface ProductSku {
   virtual_product_id?: string
   status: ProductSkuStatus
   sort: number
+}
+
+/** 虚拟支付下单结果（POST /api/pay/virtual/prepare，SNAKE_CASE） */
+export interface VirtualPayPrepareResult {
+  out_trade_no: string
+  /** JSON 字符串，原样传给 wx.requestVirtualPayment，禁止重新序列化 */
+  sign_data: string
+  pay_sig: string
+  signature: string
+  mode: 'short_series_goods'
+}
+
+/** 虚拟支付订单状态 */
+export type VirtualPayOrderStatus = 'CREATED' | 'PAID' | 'DELIVERED' | 'CLOSED' | 'REFUNDED'
+
+/** 虚拟支付查单结果（POST /api/pay/virtual/query，SNAKE_CASE） */
+export interface VirtualPayQueryResult {
+  out_trade_no: string
+  status: VirtualPayOrderStatus
+  paid: boolean
+  member_type: 'forever' | 'monthly' | 'yearly' | null
+  member_expire_at: string | null
+  is_member: boolean
 }
 
 /** 收货地址 */

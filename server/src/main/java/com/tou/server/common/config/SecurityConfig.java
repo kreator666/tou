@@ -15,7 +15,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 /**
  * Spring Security 配置：
- * - /api/p/**、/api/auth/**、/api/admin/auth/login、/api/config/public、/api/products/**、/c/**、/uploads/** 匿名可访问
+ * - /api/p/**、/api/auth/**、/api/admin/auth/login、/api/config/public、/api/products/**、/api/pay/virtual/notify、/c/**、/uploads/** 匿名可访问
  * - /api/admin/** 需要 ADMIN 角色
  * - 其余接口需登录
  */
@@ -32,9 +32,10 @@ public class SecurityConfig {
                 })
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 匿名可访问：访客落地页数据/埋点、认证、公开配置、上架商品、H5 分流、上传资源
+                        // 匿名可访问：访客落地页数据/埋点、认证、公开配置、上架商品、虚拟支付发货推送、H5 分流、上传资源
                         .requestMatchers("/api/p/**", "/api/auth/**", "/api/admin/auth/login",
-                                "/api/config/public", "/api/products/**", "/c/**", "/uploads/**", "/error").permitAll()
+                                "/api/config/public", "/api/products/**", "/api/pay/virtual/notify",
+                                "/c/**", "/uploads/**", "/error").permitAll()
                         // 后台接口需要 ADMIN 角色
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 其余需登录

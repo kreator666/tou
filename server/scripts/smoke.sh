@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# 透 TOU 后端冒烟脚本：admin 登录 → 用户验证码登录 → 密码注册/登录（ADR-010）→
+# 透 TOU 后端冒烟脚本：admin 登录 → 密码注册/登录（ADR-010）→
 # 创建名片 → 激活拿 token → /api/p/{token} → 微信静默登录 / URL Scheme / 微信收卡 →
-# 公开配置 → 保存设计 → 商品 SKU 管理与按 SKU 计价（V11）→ 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填
+# 公开配置 → 保存设计 → 商品 SKU 管理与按 SKU 计价（V11）→ 下单 → mock-pay → admin 审核 → 写卡任务 → 发货回填 →
+# 我的模板（V9）→ 微信小程序虚拟支付（V12 米大师 2.0：会员 SKU / 鉴权与参数校验 / 双签名 HMAC 自测）
 # 用法：bash scripts/smoke.sh [base_url]   （默认 http://localhost:8080，亦支持 BASE_URL 环境变量）
+# 可选全链路环境变量（服务端指向可控微信桩或沙箱时）：
+#   VP_E2E_CODE=<jscode2session 可用 code>  VP_EXPECT_APP_KEY=<AppKey>  VP_EXPECT_SESSION_KEY=<session_key>
+#   VP_E2E_NOTIFY=1（桩侧将订单置为已支付时，追加 XML/JSON 推送、幂等与会员到账断言）
 # 注意（Windows Git Bash）：
 #   1. curl 内联中文参数会被转码 → 含中文的请求体一律写临时文件 --data-binary
 #   2. Python stdin 默认 GBK → JSON 提取一律读响应落盘文件（UTF-8）
@@ -416,6 +420,11 @@ if echo "$ALL_SKU_RES" | grep -qE '"sku_id":"member-(monthly|yearly)"'; then
 else
   echo "[PASS] 全部上架 SKU 不含下架会员套餐"; PASS=$((PASS+1))
 fi
+MEMBER_SKU_RES=$(get "/api/products/skus?category=membership")
+check "匿名查询会员上架 SKU" "$MEMBER_SKU_RES" '"code":0'
+check "会员上架 SKU 含终生会员 memberForever" "$MEMBER_SKU_RES" '"sku_id":"memberForever"'
+check "终生会员单价 0.10 元" "$MEMBER_SKU_RES" '"unit_price":0.10'
+check "终生会员虚拟道具 ID" "$MEMBER_SKU_RES" '"virtual_product_id":"memberForever"'
 check "C 端用户访问后台 SKU 返回 403" "$(get /api/admin/skus "$USER_TOKEN")" '"code":403'
 
 SKU_ID="smoke-$(date +%s)"
@@ -588,6 +597,106 @@ check "列表查询返回已存模板 id" "$TPL_LIST_RES" "\"id\":\"$TPL_ID\""
 check "他人不能删除我的模板" "$(del "/api/card-templates/$TPL_ID" "$USER2_TOKEN")" '"code":404'
 TPL_DEL_RES=$(del "/api/card-templates/$TPL_ID" "$USER_TOKEN")
 check "删除模板" "$TPL_DEL_RES" '"code":0'
+
+echo "=== 10. 微信小程序虚拟支付（V12 米大师 2.0）==="
+cat > "$TMP/vp_hmac_check.py" <<'PY'
+import hashlib, hmac, json, sys
+
+mode = sys.argv[1]
+if mode == "vector":
+    sign_data = '{"offerId":"1234567890","buyQuantity":1,"env":1,"currencyType":"CNY","productId":"memberForever","goodsPrice":10,"outTradeNo":"VP20261216120000123456","attach":"1"}'
+    keys = list(json.loads(sign_data).keys())
+    assert keys == ["offerId", "buyQuantity", "env", "currencyType", "productId", "goodsPrice", "outTradeNo", "attach"], keys
+    app_key = "sandbox-app-key-0123456789abcdef"
+    # 含 + / = 的原始 UTF-8 session_key，验证不做 Base64 解码
+    session_key = "dGVzdC1zZXNzaW9uLWtleSthYmMvPT0="
+    pay_sig = hmac.new(app_key.encode("utf-8"), ("requestVirtualPayment&" + sign_data).encode("utf-8"), hashlib.sha256).hexdigest()
+    sig = hmac.new(session_key.encode("utf-8"), sign_data.encode("utf-8"), hashlib.sha256).hexdigest()
+    assert pay_sig == "ae7fcbbb546db9844d493aa39a848573c4ec3deff8a16c5766770b050d915b96", pay_sig
+    assert sig == "620e7e6382cff7180eac696d6a0c2d4cea335fba14c1dd464acea29af43e6ec2", sig
+    print("ok")
+elif mode == "server":
+    resp_file, app_key, session_key = sys.argv[2], sys.argv[3], sys.argv[4]
+    data = json.load(open(resp_file, encoding="utf-8"))["data"]
+    sign_data = data["sign_data"]
+    keys = list(json.loads(sign_data).keys())
+    assert keys == ["offerId", "buyQuantity", "env", "currencyType", "productId", "goodsPrice", "outTradeNo", "attach"], keys
+    pay_sig = hmac.new(app_key.encode("utf-8"), ("requestVirtualPayment&" + sign_data).encode("utf-8"), hashlib.sha256).hexdigest()
+    sig = hmac.new(session_key.encode("utf-8"), sign_data.encode("utf-8"), hashlib.sha256).hexdigest()
+    assert data["pay_sig"] == pay_sig, (data["pay_sig"], pay_sig)
+    assert data["signature"] == sig, (data["signature"], sig)
+    assert data["mode"] == "short_series_goods", data["mode"]
+    print("ok")
+PY
+if python "$TMP/vp_hmac_check.py" vector > /dev/null 2>&1; then
+  echo "[PASS] 双签名算法固定测试向量（Python hmac 比对 paySig / signature）"; PASS=$((PASS+1))
+else
+  echo "[FAIL] 双签名算法固定测试向量"; FAIL=$((FAIL+1))
+fi
+
+check "未登录 prepare 返回 401" "$(echo '{"sku_id":"memberForever","code":"x"}' > "$TMP/vp_prep.json"; post /api/pay/virtual/prepare "" "$TMP/vp_prep.json")" '"code":401'
+check "未登录 query 返回 401" "$(echo '{"out_trade_no":"VP1"}' > "$TMP/vp_q.json"; post /api/pay/virtual/query "" "$TMP/vp_q.json")" '"code":401'
+check "未登录 orders 返回 401" "$(get /api/pay/virtual/orders)" '"code":401'
+check "prepare 空 code 返回 400" "$(echo '{"sku_id":"memberForever","code":""}' > "$TMP/vp_empty.json"; post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_empty.json")" '"code":400'
+check "prepare 下架会员 SKU 返回 400" "$(echo '{"sku_id":"member-monthly","code":"x"}' > "$TMP/vp_disabled.json"; post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_disabled.json")" '"code":400'
+check "prepare 实体卡 SKU 返回 400" "$(echo '{"sku_id":"pvc-frost","code":"x"}' > "$TMP/vp_physical.json"; post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_physical.json")" '"code":400'
+check "prepare 不存在 SKU 返回 400" "$(echo '{"sku_id":"not_exist_sku","code":"x"}' > "$TMP/vp_nosku.json"; post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_nosku.json")" '"code":400'
+check "query 不存在单号返回 404" "$(echo '{"out_trade_no":"VP99999999999999999999"}' > "$TMP/vp_404.json"; post /api/pay/virtual/query "$USER_TOKEN" "$TMP/vp_404.json")" '"code":404'
+check "虚拟支付订单列表为空" "$(get /api/pay/virtual/orders "$USER_TOKEN")" '"data":[]'
+ME_VP_RES=$(get /api/users/me "$USER_TOKEN")
+check "users/me 默认 is_member=false" "$ME_VP_RES" '"is_member":false'
+check "users/me 默认 member_type=null" "$ME_VP_RES" '"member_type":null'
+
+if [ -n "${VP_E2E_CODE:-}" ]; then
+  echo "{\"sku_id\":\"memberForever\",\"code\":\"$VP_E2E_CODE\"}" > "$TMP/vp_e2e.json"
+  VP_PREP_RES=$(post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_e2e.json")
+  check "全链路 prepare 下单成功" "$VP_PREP_RES" '"code":0'
+  if [ -n "${VP_EXPECT_APP_KEY:-}" ] && [ -n "${VP_EXPECT_SESSION_KEY:-}" ]; then
+    if python "$TMP/vp_hmac_check.py" server "$TMP/last.json" "$VP_EXPECT_APP_KEY" "$VP_EXPECT_SESSION_KEY" > /dev/null 2>&1; then
+      echo "[PASS] 服务端输出 pay_sig / signature 与 Python hmac 一致"; PASS=$((PASS+1))
+    else
+      echo "[FAIL] 服务端输出 pay_sig / signature 与 Python hmac 不一致"; FAIL=$((FAIL+1))
+    fi
+  fi
+  VP_OUT_TRADE_NO=$(jsonget "['data']['out_trade_no']")
+  VP_ORDERS_RES=$(get /api/pay/virtual/orders "$USER_TOKEN")
+  check "虚拟支付订单列表包含新订单" "$VP_ORDERS_RES" "\"out_trade_no\":\"$VP_OUT_TRADE_NO\""
+  check "他人查询该订单返回 404" "$(echo "{\"out_trade_no\":\"$VP_OUT_TRADE_NO\"}" > "$TMP/vp_other.json"; post /api/pay/virtual/query "$USER2_TOKEN" "$TMP/vp_other.json")" '"code":404'
+
+  if [ "${VP_E2E_NOTIFY:-}" = "1" ]; then
+    cat > "$TMP/vp_push.xml" <<EOF
+<xml><Event><![CDATA[xpay_goods_deliver_notify]]></Event><OutTradeNo><![CDATA[$VP_OUT_TRADE_NO]]></OutTradeNo></xml>
+EOF
+    VP_PUSH_RES=$(curl -s -X POST "$BASE/api/pay/virtual/notify" -H 'Content-Type: application/xml' --data-binary @"$TMP/vp_push.xml")
+    check "匿名 XML 发货推送返回成功" "$VP_PUSH_RES" '<xml><ErrCode>0</ErrCode><ErrMsg>success</ErrMsg></xml>'
+    ME_PAID_RES=$(get /api/users/me "$USER_TOKEN")
+    check "发货后 users/me is_member=true" "$ME_PAID_RES" '"is_member":true'
+    check "发货后 users/me member_type=forever" "$ME_PAID_RES" '"member_type":"forever"'
+    check "发货后 users/me member_expire_at=null" "$ME_PAID_RES" '"member_expire_at":null'
+    VP_PUSH_AGAIN=$(curl -s -X POST "$BASE/api/pay/virtual/notify" -H 'Content-Type: application/xml' --data-binary @"$TMP/vp_push.xml")
+    check "重复 XML 推送幂等成功" "$VP_PUSH_AGAIN" '<ErrCode>0</ErrCode>'
+    echo "{\"event\":\"XPAY_GOODS_DELIVER_NOTIFY\",\"out_trade_no\":\"$VP_OUT_TRADE_NO\"}" > "$TMP/vp_push.json"
+    VP_JSON_PUSH=$(curl -s -X POST "$BASE/api/pay/virtual/notify" -H 'Content-Type: application/json' --data-binary @"$TMP/vp_push.json")
+    check "JSON 推送（小写蛇形字段）幂等成功" "$VP_JSON_PUSH" '{"ErrCode":0,"ErrMsg":"success"}'
+    VP_QUERY_RES=$(post /api/pay/virtual/query "$USER_TOKEN" "$TMP/vp_other.json")
+    check "query 已发货订单直接返回 DELIVERED" "$VP_QUERY_RES" '"status":"DELIVERED"'
+    check "query 返回 paid=true" "$VP_QUERY_RES" '"paid":true'
+    check "query 返回 is_member=true" "$VP_QUERY_RES" '"is_member":true'
+    VP_BAD_PUSH=$(curl -s -X POST "$BASE/api/pay/virtual/notify" -H 'Content-Type: application/xml' --data-binary '<xml><Event>xpay_goods_deliver_notify</Event></xml>')
+    check "缺少 OutTradeNo 推送返回非 0 ErrCode" "$VP_BAD_PUSH" '<ErrCode>-1</ErrCode>'
+    VP_AUDITS=$(get /api/admin/audits "$ADMIN_TOKEN")
+    check "发货写审计日志 virtual_pay.deliver" "$VP_AUDITS" '"virtual_pay.deliver"'
+  fi
+else
+  VP_NONEMPTY_RES=$(echo '{"sku_id":"memberForever","code":"smoke-invalid-code"}' > "$TMP/vp_nonempty.json"; post /api/pay/virtual/prepare "$USER_TOKEN" "$TMP/vp_nonempty.json")
+  if echo "$VP_NONEMPTY_RES" | grep -qF '"code":500' && echo "$VP_NONEMPTY_RES" | grep -qF '虚拟支付未配置'; then
+    echo "[PASS] 未配置虚拟支付密钥时 prepare 返回 500 虚拟支付未配置"; PASS=$((PASS+1))
+  elif echo "$VP_NONEMPTY_RES" | grep -qF '"code":400'; then
+    echo "[PASS] 已配置密钥时非法 code 被 400 拒绝"; PASS=$((PASS+1))
+  else
+    echo "[FAIL] prepare 非空 code 响应异常: $VP_NONEMPTY_RES"; FAIL=$((FAIL+1))
+  fi
+fi
 
 echo ""
 echo "==================================="

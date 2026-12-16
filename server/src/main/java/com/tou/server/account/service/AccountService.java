@@ -21,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -271,9 +272,19 @@ public class AccountService {
         view.put("public_token", user.getPublicToken());
         view.put("role", user.getRole());
         view.put("status", user.getStatus());
+        view.put("member_type", user.getMemberType());
+        view.put("member_since", user.getMemberSince());
+        view.put("member_expire_at", user.getMemberExpireAt());
+        view.put("is_member", isMember(user));
         view.put("created_at", user.getCreatedAt());
         view.put("updated_at", user.getUpdatedAt());
         return view;
+    }
+
+    /** 是否有效会员：member_type 非空，且未设到期时间（终生会员）或到期时间晚于当前时间 */
+    public static boolean isMember(SysUser user) {
+        return user.getMemberType() != null && !user.getMemberType().isBlank()
+                && (user.getMemberExpireAt() == null || user.getMemberExpireAt().isAfter(OffsetDateTime.now()));
     }
 
     private void saveAssets(Long userId, Map<String, Object> assets) {

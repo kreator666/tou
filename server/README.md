@@ -1,6 +1,6 @@
 # 透 TOU 后端服务（server/）
 
-碰头（原透 TOU）电子名片 × NFC 透卡产品的后端 API：Spring Boot 3 单体、按模块分包（account / profile / holder / template / media / card / design / order / product / theme / config / audit / admin / common），MyBatis-Plus + PostgreSQL + Flyway + Redis（可选降级）+ JWT 双体系认证。
+碰头（原透 TOU）电子名片 × NFC 透卡产品的后端 API：Spring Boot 3 单体、按模块分包（account / profile / holder / template / media / card / design / order / product / pay / theme / config / audit / admin / common），MyBatis-Plus + PostgreSQL + Flyway + Redis（可选降级）+ JWT 双体系认证。
 
 ## 启动方式
 
@@ -43,14 +43,16 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | `wechat.miniapp.env-version` | `WECHAT_MINIAPP_ENV` | `release` | 生成 Scheme 打开的小程序版本（`release` / `trial` / `develop`） |
 | `auth.password-register-enabled` | `AUTH_PASSWORD_REGISTER_ENABLED` | `true` | 是否开放密码注册；生产未接邮箱/短信二次验证前建议置 `false` |
 
-米大师虚拟支付预留配置（`common/wechat/WechatVirtualPayProperties`，`offerId` 与当前环境 `AppKey` 均非空时 `isConfigured()=true`，AppKey 仅服务端签名使用，禁止打印日志）：
+米大师 2.0 虚拟支付配置（V12 已接入，`common/wechat/WechatVirtualPayProperties`，`offerId` 与当前环境 `AppKey` 均非空时 `isConfigured()=true`，未配置时 `prepare` 抛 `500 虚拟支付未配置`；AppKey 仅服务端 HMAC-SHA256 签名使用，禁止打印日志）：
 
 | 配置项 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
 | `wechat.virtual-pay.offer-id` | `WECHAT_VIRTUAL_OFFER_ID` | 空 | 米大师 offerId |
-| `wechat.virtual-pay.sandbox-app-key` | `WECHAT_VIRTUAL_SANDBOX_APP_KEY` | 空 | 沙箱 AppKey |
-| `wechat.virtual-pay.prod-app-key` | `WECHAT_VIRTUAL_PROD_APP_KEY` | 空 | 正式 AppKey |
+| `wechat.virtual-pay.sandbox-app-key` | `WECHAT_VIRTUAL_SANDBOX_APP_KEY` | 空 | 沙箱 AppKey（`env=1` 时生效） |
+| `wechat.virtual-pay.prod-app-key` | `WECHAT_VIRTUAL_PROD_APP_KEY` | 空 | 正式 AppKey（`env=0` 时生效） |
 | `wechat.virtual-pay.env` | `WECHAT_VIRTUAL_ENV` | `0` | `0` 正式 / `1` 沙箱 |
+
+- **虚拟支付闭环**：小程序 `POST /api/pay/virtual/prepare {sku_id, code}` 获取 `sign_data / pay_sig / signature / mode:"short_series_goods"` → 前端调 `wx.requestVirtualPayment` → 微信发货推送 `POST /api/pay/virtual/notify`（匿名，兼容 XML/JSON，需先经 `query_order` 核实已支付才发货）或前端支付成功后调 `POST /api/pay/virtual/query {out_trade_no}` 主动查单补发货 → 事务内行级锁幂等发放会员并尽力回调 `notify_provide_goods`。已发布种子道具：`memberForever`（终生会员，0.10 元 / 10 分，`virtual_product_id=memberForever`）。
 
 - **已移除模拟登录**：短信验证码登录（原 dev 固定 `123456`）与 Mock 微信 openid 模拟均已从代码中移除；`/api/auth/wechat` 始终调用微信官方 `jscode2session`，`/api/auth/sms-code` 与 `/api/auth/login` 返回 `403` 待真实短信服务商接入。
 - **本地密钥文件（推荐）**：复制 `application-local.yml.example` 为 `server/application-local.yml`（已在 `.gitignore` 忽略）填入真实值，启动时加 `SPRING_PROFILES_ACTIVE=local java -jar target/tou-server.jar` 即可加载，避免密钥入仓。
@@ -78,7 +80,7 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | POST | `/api/auth/register` | 手机号/邮箱 + 密码注册（8-64 位，注册即登录）→ `{token, user}`（匿名，ADR-010） |
 | POST | `/api/auth/login-password` | 手机号/邮箱 + 密码登录 → `{token, user}`（匿名；未设密码的验证码账号同样报「账号或密码错误」） |
 | POST | `/api/auth/wechat` | 微信小程序静默登录 `{code}`（匿名）：jscode2session 换 openid/unionid（未配置密钥走确定性 mock），按 `wechat_openid` → `wechat_unionid` 查找或自动注册 C 端用户，`BANNED` 返回 403 → `{token, user}`（与 `/api/auth/login` 一致） |
-| GET | `/api/users/me` | 当前用户信息（含 `theme_code`、`public_token`） |
+| GET | `/api/users/me` | 当前用户信息（含 `theme_code`、`public_token`、`member_type`、`member_since`、`member_expire_at`、`is_member`） |
 | GET | `/api/users/me/assets` | 读取公共信息资产 `{name,role,org,bio,phone,wechat,email,douyin,red,website,avatar,brand_logo}`；为空时用最近一张名片字段初始化返回 |
 | PUT | `/api/users/me/assets` | 保存公共信息资产（`name` 必填，其余字符串限长；保存后失效用户主页缓存） |
 | GET | `/api/users/me/homepage` | 用户唯一公开主页 → `{public_token, path:"/u/{token}", url:"{h5_base_url}/u/{token}"}` |
@@ -109,6 +111,9 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | GET | `/api/cards/lookup?card_no=` | 卡背编号查卡（激活前定位） |
 | POST | `/api/cards/{id}/activate` | 激活绑定（ADR-008 幂等：已 active 直接成功；inactive 且属当前用户则绑定激活） |
 | POST | `/api/cards/{id}/disable` | 挂失（写 audit_log） |
+| POST | `/api/pay/virtual/prepare` | 虚拟支付下单准备 `{sku_id, code}`：`jscode2session` 校验/补写 `wechat_openid`（不一致 400），生成 22 位 `out_trade_no`（`VP+yyyyMMddHHmmss+6位随机数`）与固定键序 `sign_data`，计算双签名并落库 `CREATED` 订单 → `{out_trade_no, sign_data, pay_sig, signature, mode:"short_series_goods"}` |
+| POST | `/api/pay/virtual/query` | 主动查单 `{out_trade_no}`（仅本人，他人 404）：已 `DELIVERED` 直接返回；否则调 `/xpay/query_order`，`2/3/4` 事务内幂等发货并尽力 `notify_provide_goods`，`5/8` 标记 `REFUNDED`，`6` 标记 `CLOSED` → `{out_trade_no, status, paid, member_type, member_expire_at, is_member}` |
+| GET | `/api/pay/virtual/orders` | 当前用户虚拟支付订单列表（`created_at` 倒序，最多 50 条）→ `List<VirtualPayOrder>` |
 | POST | `/api/pay/wechat/notify` | 微信支付回调（501 占位 TODO） |
 
 ### 访客（匿名）
@@ -117,9 +122,10 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 |---|---|---|
 | GET | `/api/p/{token}` | 名片公开数据：三级解析 ① `physical_card.public_token`（按卡状态 ACTIVE/LOST/INACTIVE）→ ② `sys_user.public_token`（查 `is_active` 名片，无 active 取最新，无名片 404）→ ③ `profile.public_token`（旧链接兼容）；`visibility=private` + `share_fields` 白名单双重过滤（空数组回退 `["name","role"]`）；返回 `{profile, themeToken, animConfig, dynamicConfig, cardStatus, orientation, layoutMode, layoutPreset, themeKey, surfaceConfig, layoutItems, avatarConfig, showPrefixes, backArt, ownerUserToken, shareFields}`；Redis 缓存 60s（`tou:p:card:` / `tou:p:user:` / `tou:p:profile:` 分 key，编辑/切换/更新资产时主动失效） |
 | POST | `/api/p/{token}/events` | 触碰埋点 `{action}` → visitor_event（IP 频控） |
-| POST | `/api/p/{token}/scheme` | 生成小程序收卡页 URL Scheme（先校验名片可访问，同 IP+token 60s 限 20 次）→ `{mock, scheme, path:"/pages/receive/index", query:"token=<token>", env_version}`；mock 返回 `scheme:"", env_version:"develop"`，真接口调 `stable_token`（Redis `tou:wx:access_token` 缓存提前 5 分钟过期 + 内存兜底）+ `generatescheme`（30 天有效），失败返回 502 |
+| POST | `/api/p/{token}/scheme` | 生成小程序收卡页 URL Scheme（先校验名片可访问，同 IP+token 60s 限 20 次）→ `{mock, scheme, path:"/pages/receive/index", query:"token=<token>", env_version}`；真接口经 `WechatTokenService` 获取 `stable_token`（Redis `tou:wx:access_token` 缓存提前 5 分钟过期 + 内存兜底）+ `generatescheme`（30 天有效），失败返回 502 |
 | GET | `/api/config/public` | `{cardUnitPrice, freight, aiFreeQuota, videoEnabled, productionDays}`（全部读 sys_config） |
 | GET | `/api/products/skus?category=` | 上架 SKU 列表（仅 `status=ENABLED`，`category` 为空返回全部上架 SKU，按 `sort`、`created_at` 升序）→ `List<ProductSku>`（`sku_id, name, category, description, spec, unit_price, chip_type, virtual_product_id, status, sort, created_at, updated_at`） |
+| POST | `/api/pay/virtual/notify` | 米大师发货推送（XML 默认 / JSON，兼容大小写字段与 CDATA，`Event=xpay_goods_deliver_notify`，单号取 `OutTradeNo` / `out_trade_no` / `order_id`）：先调 `query_order` 核实已支付再幂等发货；成功返回 `<xml><ErrCode>0</ErrCode><ErrMsg>success</ErrMsg></xml>`（JSON 请求返回 `{"ErrCode":0,"ErrMsg":"success"}`），解析/核实失败返回非 0 `ErrCode` 供微信重试 |
 | GET | `/c/{token}` | NFC 落地页分流：302 → `{h5_base_url}/c/{token}`（UA 细分留 TODO） |
 
 ### 管理后台（/api/admin/**，ADMIN 角色）
@@ -156,13 +162,13 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 server/
 ├── pom.xml                          # Spring Boot 3.3 / Java 17 / MyBatis-Plus / Flyway / jjwt
 ├── docker-compose.dev.yml           # 开发机 5432 端口冲突时的端口覆盖（不动 deploy 原文件）
-├── scripts/smoke.sh                 # 端到端冒烟脚本（含多名片/资产/名片夹/微信登录与收卡 Scheme/我的模板/V7 落地页/商品 SKU 与计价断言）
+├── scripts/smoke.sh                 # 端到端冒烟脚本（含多名片/资产/名片夹/微信登录与收卡 Scheme/我的模板/V7 落地页/商品 SKU 与计价/虚拟支付与双签名自测断言）
 ├── data/uploads/                    # 上传文件本地存储（M1；OSS 留 TODO）
 └── src/main/
     ├── java/com/tou/server/
     │   ├── TouServerApplication.java
-    │   ├── common/                  # 信封 R / 分页 / 异常 / public_token 生成 / JWT / Security / Redis 兜底 / JSONB 处理器 / wechat 客户端与配置（含虚拟支付预留）
-    │   ├── account/                 # 用户、认证（短信+密码+微信静默登录+JWT）、信息资产、唯一主页、主题偏好
+    │   ├── common/                  # 信封 R / 分页 / 异常 / public_token 生成 / JWT / Security / Redis 兜底 / JSONB 处理器 / wechat 客户端、配置与共用 WechatTokenService
+    │   ├── account/                 # 用户（含会员字段）、认证（密码+微信静默登录+JWT）、信息资产、唯一主页、主题偏好
     │   ├── profile/                 # 多名片 CRUD、当前名片切换、V7 版式与字段校验（ProfileSchema）
     │   ├── holder/                  # 名片夹（saved_card 收卡快照）
     │   ├── template/                # 我的模板（card_template 用户自存名片排版模板）
@@ -171,13 +177,14 @@ server/
     │   ├── design/                  # 设计稿、自动预检、模板
     │   ├── order/                   # 订单、支付流水、地址、售后
     │   ├── product/                 # 商品 / SKU（product_sku：C 端上架列表 + 后台增删改）
+    │   ├── pay/                     # 微信小程序虚拟支付（米大师 2.0：VirtualPayService / VirtualPayController / VirtualPaySigner / virtual_pay_order）
     │   ├── theme/                   # 主题 token（Atmospheric Glass 四主题）
     │   ├── config/                  # sys_config（ADR-005）
     │   ├── audit/                   # 审计日志
     │   └── admin/                   # 后台：登录/仪表盘/订单/预检/写卡/售后/配置/审计
     └── resources/
         ├── application.yml
-        └── db/migration/            # V1 建表 / V2 种子 / V3 profile token / V4 dynamic_config / V5 email+密码 / V6-V7 动态模板 / V8 多名片+信息资产+名片夹+四主题 / V9 自存模板 / V10 微信 openid+unionid 唯一索引 / V11 商品 SKU
+        └── db/migration/            # V1 建表 / V2 种子 / V3 profile token / V4 dynamic_config / V5 email+密码 / V6-V7 动态模板 / V8 多名片+信息资产+名片夹+四主题 / V9 自存模板 / V10 微信 openid+unionid 唯一索引 / V11 商品 SKU / V12 虚拟支付与会员
 ```
 
 ## 关键设计
@@ -188,11 +195,13 @@ server/
 - **Flyway V9 迁移（我的模板）**：新建 `card_template`（`user_id` 外键 + `(user_id, created_at DESC, id DESC)` 索引），字段与小程序 `CardTemplate` 一一对应（`id` 下发为字符串，`layout_items` / `surface_config` / `avatar_config` 为 JSONB，`kind` 默认 `dynamic`）；`POST /api/card-templates` 未传 `id` 新增、传本人 `id` 覆盖更新，删除仅限本人。
 - **Flyway V10 迁移（微信登录）**：为 `sys_user.wechat_openid` 与 `wechat_unionid` 建部分唯一索引（`WHERE ... IS NOT NULL`），防并发登录重复建号，不影响手机号/密码/管理员账号。
 - **Flyway V11 迁移（商品 / SKU）**：新建 `product_sku`（`sku_id` 主键，`category` 为 `physical_card` / `membership` / `virtual_goods`，含 `unit_price`、`chip_type`、`virtual_product_id`、`status`、`sort`），`orders.sku` 扩至 `VARCHAR(64)` 对齐 `sku_id` 长度；种子写入 3 款上架实体卡材质（`pvc-clear` / `pvc-frost` / `metal-core`，均 39.00）与 2 款下架会员（`member-monthly` / `member-yearly`，`ON CONFLICT DO NOTHING` 幂等）。
+- **Flyway V12 迁移（虚拟支付与会员）**：`sys_user` 新增 `member_type`（`NULL` 非会员 / `forever` / `monthly` / `yearly`）、`member_since`、`member_expire_at`（`TIMESTAMPTZ`，`forever` 为 `NULL`，Java 侧统一用 `OffsetDateTime` 映射）；新建 `virtual_pay_order`（`out_trade_no` 主键、`user_id` 外键、`openid`、`sku_id`、`product_id`、`goods_price` 单位分、`env`、`status`：`CREATED`/`PAID`/`DELIVERED`/`CLOSED`/`REFUNDED`、`wx_order_id`、`paid_at`、`delivered_at` 及 `(user_id, created_at DESC)` 索引）；种子写入上架 `memberForever`（0.10 元，`virtual_product_id=memberForever`）。
+- **虚拟支付双签名与幂等发货（米大师 2.0）**：`signData` 用 `LinkedHashMap` 固定键序序列化（不重排不美化），`pay_sig = HmacSHA256(activeAppKey, "requestVirtualPayment&" + signData)`，`signature = HmacSHA256(session_key 原始 UTF-8, signData)`，输出小写 hex（`pay/VirtualPaySigner`）；查单与发货通知按 `"/xpay/..." + 原始请求体 JSON` 计算 `pay_sig`，签名与发送共用同一字符串。发货（`deliverPaidOrder`）在 `@Transactional` 内对订单与用户行 `SELECT ... FOR UPDATE`，仅非 `DELIVERED` 订单可推进并发放会员：`memberForever` 置 `forever` 且 `member_expire_at=NULL`（用 `LambdaUpdateWrapper` 显式写 NULL），`member-monthly` / `member-yearly` 在未过期有效期上顺延 30 / 365 天（已是 `forever` 不降级）；事务提交后尽力调 `notify_provide_goods`，失败仅记 warn。匿名 `/api/pay/virtual/notify` 不信任推送报文，先经 `query_order` 核实已支付再发货。`access_token` 统一由 `common/wechat/WechatTokenService` 缓存（Redis + 内存兜底），供 Scheme 与虚拟支付共用。
 - **计价**：下单金额 `amount = unitPrice × qty`（`qty` 1-9999），`total = amount + freight`（`freight` 仍读 `sys_config.freight`）。`unitPrice` 优先取 `product_sku` 中 `ENABLED` 的 `unit_price`；未传 `sku` 默认 `pvc-frost`；未命中或已下架时，仅兼容旧值 `standard` 回退 `sys_config.card_unit_price`，其余抛 400「所选商品不存在或已下架」；当时价格快照进订单（ADR-005），`GET /api/config/public` 字段保持不变。
 - **写卡数据**：mock-pay 时生成 `write_payload = {uri: {h5_base_url}/c/{token}, text: 姓名|职位|公司(≤60字节)}`，NTAG213 容量内（ADR-003）。
 - **状态枚举**：订单/设计/写卡/售后状态直接用中文枚举值存储（与管理后台契约一致）；实体卡 `activation_status` 用小写英文（inactive/active/lost/disabled），`/api/p` 映射为 ACTIVE/LOST/INACTIVE；商品 `status` 为 `ENABLED` / `DISABLED`。
 - **命名策略**：Jackson 全局 SNAKE_CASE（后台/小程序契约）；`/api/p/{token}` 与 `/api/config/public` 用 Map 显式输出驼峰键（H5 契约）。
-- **审计**：下单/支付/激活/挂失/审核/发货/写卡/换卡/配置变更/SKU 增删改（`sku.create` / `sku.update` / `sku.delete`）全部写 audit_log。
+- **审计**：下单/支付/激活/挂失/审核/发货/写卡/换卡/配置变更/SKU 增删改（`sku.create` / `sku.update` / `sku.delete`）/虚拟支付发货（`virtual_pay.deliver`）全部写 audit_log。
 - **C 端认证三通道（ADR-010）**：①短信验证码（自动注册，dev 固定 123456）；②手机号/邮箱 + 密码（`/api/auth/register` 注册即登录、`/api/auth/login-password`，BCrypt 复用管理员管线，账号不存在/密码为空/密码错误统一报「账号或密码错误」防账号探测）；③微信小程序静默登录（`/api/auth/wechat`，`WechatAuthService` + `common/wechat/WechatApiClient` JDK HttpClient 5s 超时，未配置密钥走确定性 mock，按 openid → unionid 查找或自动注册）。
 - **动态展示区（dynamic_config，ADR-006 修订）**：`{mode:"canvas|video|template", video_url?, poster_url?, template_id?, decorations?:[{id,x,y,scale}]}`；校验：mode 必填枚举、video 模式必有 video_url、decorations ≤10 且 x/y∈[0,1]、scale∈[0.5,2]，非法 400。背景短视频仅局部恢复（≤15s 前端约束/≤20MB/mp4·mov·webm/本地存储），完整视频功能（转码/VOD）仍暂停。
 

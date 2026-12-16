@@ -9,6 +9,7 @@ import com.tou.server.common.mybatis.JsonbTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
  * 用户表 sys_user（user 为 PG 保留字）：
@@ -44,6 +45,11 @@ public class SysUser {
     private String role;
     /** NORMAL / BANNED */
     private String status;
+    /** 会员类型：null=非会员；forever / monthly / yearly */
+    private String memberType;
+    private OffsetDateTime memberSince;
+    /** 会员到期时间（forever 为 null） */
+    private OffsetDateTime memberExpireAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
