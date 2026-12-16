@@ -2,9 +2,9 @@ import { View, Text, Button, Image } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getMyProfile, updateProfile } from '@/api/profile'
-import { getIdentityAssets } from '@/api/user'
+import { getIdentityAssets, getMyInfo } from '@/api/user'
 import { uploadImage } from '@/api/media'
-import { IdentityAssets, Profile } from '@/api/types'
+import { IdentityAssets, Profile, User } from '@/api/types'
 import PtIcon, { IconName } from '@/components/PtIcon'
 import ThemeRoot from '@/components/ThemeRoot'
 import V7CardFace from '@/components/V7CardFace'
@@ -22,6 +22,7 @@ const FLIP_ANIMATION_MS = 360
 export default function ProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [assets, setAssets] = useState<IdentityAssets | null>(null)
+  const [user, setUser] = useState<User | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [flipped, setFlipped] = useState(false)
   const [flipping, setFlipping] = useState(false)
@@ -32,15 +33,20 @@ export default function ProfilePage() {
   const tapTimesRef = useRef<number[]>([])
   const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const flipFoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const { setTheme } = useTheme()
+  const { theme, setTheme } = useTheme()
 
   useDidShow(async () => {
     syncTabBarSelected(0)
     if (!requireAuth()) return
     try {
-      const [p, a] = await Promise.all([getMyProfile(), getIdentityAssets()])
+      const [p, a, u] = await Promise.all([
+        getMyProfile(),
+        getIdentityAssets(),
+        getMyInfo().catch(() => null),
+      ])
       setProfile(p)
       setAssets(a)
+      setUser(u)
     } finally {
       setLoaded(true)
     }
@@ -131,16 +137,36 @@ export default function ProfilePage() {
     }
   }
 
+  const isMember = Boolean(user?.is_member)
+  const goMembership = () => Taro.navigateTo({ url: '/pages/membership/index' })
+
   const handleMemberEntry = (label: string) => {
-    Taro.showModal({
-      title: `会员展示 · ${label}`,
-      content: '代表作、个人标志与个人网站为会员专属展示权益。本期可预览白金/黑金会员界面，订阅开通将在后续版本接入。',
-      confirmText: '预览会员主题',
-      cancelText: '稍后再说',
-      success: (res) => {
-        if (res.confirm) setTheme('member-day')
-      },
-    })
+    if (!isMember) {
+      Taro.showModal({
+        title: `开通会员 · 解锁${label}`,
+        content: '开通碰头终生会员，即可在名片展示代表作、视频、个人标志与个人网站，并解锁白金/黑金专属会员主题。',
+        confirmText: '去开通会员',
+        cancelText: '稍后再说',
+        success: (res) => {
+          if (res.confirm) goMembership()
+        },
+      })
+      return
+    }
+    if (label === '代表作') {
+      if (!flipped) triggerFlip(true)
+      if (!profile?.back_art?.media_url) {
+        Taro.showToast({ title: '可在名片背面点击上传代表作', icon: 'none' })
+      }
+    } else {
+      Taro.navigateTo({ url: '/pages/profile-edit/index' })
+    }
+  }
+
+  const toggleMemberTheme = () => {
+    const next = theme.member ? 'glass-day' : theme.scheme === 'dark' ? 'member-night' : 'member-day'
+    setTheme(next)
+    Taro.showToast({ title: theme.member ? '已还原默认主题' : '已切换会员专属主题', icon: 'none' })
   }
 
   const toolbar: { key: string; label: string; icon: IconName; onClick: () => void }[] = [
@@ -288,14 +314,21 @@ export default function ProfilePage() {
               ))}
             </View>
 
-            <View className='profile-member pt-glass'>
+            <View className={`profile-member pt-glass ${isMember ? 'profile-member--active' : ''}`}>
               <View className='row--between profile-member__head'>
                 <View className='row profile-member__title-wrap'>
                   <PtIcon name='workshop-membership' size={34} color='#B79A67' />
                   <Text className='profile-member__title'>会员展示区</Text>
                 </View>
-                <Text className='profile-member__badge'>MEMBER</Text>
+                <Text className={`profile-member__badge ${isMember ? 'profile-member__badge--active' : ''}`}>
+                  {isMember ? (user?.member_type === 'forever' ? '终生会员 · 已开通' : '会员 · 已开通') : '未开通'}
+                </Text>
               </View>
+              <Text className='profile-member__desc'>
+                {isMember
+                  ? '会员专属展示已解锁，可管理名片背面作品与个人标志、网站'
+                  : '开通碰头会员，在名片展示代表作、视频、个人标志与网站'}
+              </Text>
               <View className='profile-member__grid'>
                 {([
                   { label: '代表作', icon: 'card-portfolio' as IconName },
@@ -309,10 +342,21 @@ export default function ProfilePage() {
                   >
                     <PtIcon name={entry.icon} size={40} color='#B79A67' />
                     <Text className='profile-member__entry-label'>{entry.label}</Text>
-                    <Text className='profile-member__entry-status'>会员解锁 ›</Text>
+                    <Text className='profile-member__entry-status'>
+                      {isMember ? '已解锁 · 管理 ›' : '开通解锁 ›'}
+                    </Text>
                   </View>
                 ))}
               </View>
+              {isMember ? (
+                <Button className='profile-member__cta profile-member__cta--ghost' onClick={toggleMemberTheme}>
+                  {theme.member ? '还原为默认主题' : '切换白金 / 黑金会员主题 ›'}
+                </Button>
+              ) : (
+                <Button className='profile-member__cta' onClick={goMembership}>
+                  开通终生会员 · 解锁专属展示 ›
+                </Button>
+              )}
             </View>
           </>
         )}

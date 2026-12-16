@@ -59,7 +59,7 @@ export default function MinePage() {
           </View>
           <View className='mine-page__member-tag' onClick={() => Taro.navigateTo({ url: '/pages/membership/index' })}>
             <PtIcon name='workshop-membership' size={28} color={theme.vars['--gold']} />
-            <Text>{theme.member ? '会员预览中' : '会员权益'}</Text>
+            <Text>{user?.is_member ? (user.member_type === 'forever' ? '终生会员' : '碰头会员') : '开通会员'}</Text>
           </View>
         </View>
 
@@ -69,10 +69,12 @@ export default function MinePage() {
             size={84}
           />
           <View className='mine-page__member-info'>
-            <Text className='mine-page__member-title'>碰头会员 · B2 融合折冠</Text>
+            <Text className='mine-page__member-title'>
+              {user?.is_member ? '碰头会员 · 已开通' : '开通碰头会员 · B2 融合折冠'}
+            </Text>
             <Text className='mine-page__member-desc'>代表作展示、视频展示与会员专属模板</Text>
           </View>
-          <Text className='mine-page__member-link'>查看</Text>
+          <Text className='mine-page__member-link'>{user?.is_member ? '查看权益' : '去开通 ›'}</Text>
         </View>
 
         <View className='mine-page__entries pt-glass'>
