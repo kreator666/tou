@@ -9,6 +9,7 @@ import AfterSale from '@/pages/AfterSale'
 import Skus from '@/pages/Skus'
 import Configs from '@/pages/Configs'
 import AuditLogs from '@/pages/AuditLogs'
+import MemberOrders from '@/pages/MemberOrders'
 
 export default function App() {
   return (
@@ -19,6 +20,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/member-orders" element={<MemberOrders />} />
           <Route path="/precheck" element={<Precheck />} />
           <Route path="/write-tasks" element={<WriteTasks />} />
           <Route path="/aftersale" element={<AfterSale />} />

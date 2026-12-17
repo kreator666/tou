@@ -6,6 +6,7 @@ import type {
   Precheck,
   ProductSku,
   SysConfig,
+  VirtualPayOrderView,
   WriteTask,
 } from '@/types'
 
@@ -52,6 +53,7 @@ function sampleArtwork(name: string): Artwork {
 export const db = {
   skus: [] as ProductSku[],
   orders: [] as Order[],
+  virtualOrders: [] as VirtualPayOrderView[],
   prechecks: [] as Precheck[],
   writeTasks: [] as WriteTask[],
   afterSales: [] as AfterSale[],
@@ -172,6 +174,33 @@ export function seed() {
         created_at: created,
       })
     }
+  }
+
+  // 会员订单（微信虚拟支付）：待支付、已发货、关闭与退款
+  const virtualStatuses: VirtualPayOrderView['status'][] = [
+    'CREATED', 'DELIVERED', 'CREATED', 'DELIVERED', 'CLOSED', 'REFUNDED',
+  ]
+  for (let i = 0; i < virtualStatuses.length; i++) {
+    const st = virtualStatuses[i]
+    const created = daysAgo(6 - i, 14)
+    const delivered = st === 'DELIVERED'
+    db.virtualOrders.push({
+      out_trade_no: `VP202612${String(10 + i)}1430${String(100000 + i * 7).slice(0, 6)}`,
+      user_id: 1001 + i,
+      user_nickname: nicknames[i % nicknames.length],
+      member_type: delivered ? 'forever' : 'none',
+      is_member: delivered,
+      openid: `o6zAJ****${String(1000 + i)}JE`,
+      sku_id: 'memberForever',
+      product_id: 'memberForever',
+      goods_price: 10,
+      env: 0,
+      status: st,
+      wx_order_id: delivered ? `wx${String(4100000000000000 + i * 977)}` : null,
+      paid_at: delivered ? created : null,
+      delivered_at: delivered ? created : null,
+      created_at: created,
+    })
   }
 
   // 写卡任务：制作中订单对应任务，另补几条不同状态

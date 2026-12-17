@@ -188,3 +188,35 @@ export interface DashboardData {
   in_aftersale: number
   trend: { date: string; orders: number }[] // 近 7 日订单趋势
 }
+
+/** 会员订单状态（微信虚拟支付） */
+export type VirtualPayOrderStatus = 'CREATED' | 'PAID' | 'DELIVERED' | 'CLOSED' | 'REFUNDED'
+
+/** 会员订单（微信虚拟支付）：金额单位为分 */
+export interface VirtualPayOrderView {
+  out_trade_no: string
+  user_id: number
+  user_nickname: string | null
+  member_type: 'none' | 'monthly' | 'yearly' | 'forever' | null
+  is_member: boolean
+  openid: string // 脱敏
+  sku_id: string
+  product_id: string
+  goods_price: number
+  env: number // 0 现网 / 1 沙箱
+  status: VirtualPayOrderStatus
+  wx_order_id: string | null
+  paid_at: string | null
+  delivered_at: string | null
+  created_at: string
+}
+
+/** 会员订单单笔同步结果（POST /api/admin/virtual-orders/{outTradeNo}/sync） */
+export interface VirtualPaySyncResult {
+  out_trade_no: string
+  status: VirtualPayOrderStatus
+  paid: boolean
+  member_type: 'none' | 'monthly' | 'yearly' | 'forever' | null
+  member_expire_at: string | null
+  is_member: boolean
+}

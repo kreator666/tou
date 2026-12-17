@@ -37,7 +37,7 @@ export default function Login() {
     >
       <Card style={{ width: 380 }}>
         <Typography.Title level={3} style={{ textAlign: 'center' }}>
-          透 TOU 管理后台
+          碰头管理后台
         </Typography.Title>
         <Typography.Paragraph type="secondary" style={{ textAlign: 'center' }}>
           运营 / 生产人员登录（Mock 账号：admin / admin123）

@@ -5,6 +5,7 @@ import {
   AppstoreOutlined,
   AuditOutlined,
   CreditCardOutlined,
+  CrownOutlined,
   DashboardOutlined,
   FileProtectOutlined,
   LogoutOutlined,
@@ -19,6 +20,7 @@ const { Sider, Header, Content } = Layout
 const menuItems = [
   { key: '/dashboard', icon: <DashboardOutlined />, label: '仪表盘' },
   { key: '/orders', icon: <ShoppingOutlined />, label: '订单管理' },
+  { key: '/member-orders', icon: <CrownOutlined />, label: '会员订单' },
   { key: '/precheck', icon: <FileProtectOutlined />, label: '设计预检' },
   { key: '/write-tasks', icon: <CreditCardOutlined />, label: '写卡任务' },
   { key: '/aftersale', icon: <AuditOutlined />, label: '售后管理' },
@@ -46,7 +48,7 @@ export default function AdminLayout() {
     <Layout style={{ minHeight: '100vh' }}>
       <Sider theme="dark" width={220}>
         <div style={{ color: '#fff', fontSize: 18, fontWeight: 600, padding: '18px 24px' }}>
-          透 TOU 管理后台
+          碰头管理后台
         </div>
         <Menu
           theme="dark"

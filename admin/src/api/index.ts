@@ -10,6 +10,8 @@ import type {
   ProductSkuCategory,
   ProductSkuPayload,
   SysConfig,
+  VirtualPayOrderView,
+  VirtualPaySyncResult,
   WriteTask,
 } from '@/types'
 
@@ -133,4 +135,16 @@ export function deleteSku(skuId: string) {
   return request.delete<unknown, null>(`/admin/skus/${encodeURIComponent(skuId)}`, {
     skipErrorMessage: true,
   })
+}
+
+/** 会员订单列表 GET /api/admin/virtual-orders */
+export function getVirtualOrders(params: Record<string, unknown>) {
+  return request.get<unknown, PageResult<VirtualPayOrderView>>('/admin/virtual-orders', { params })
+}
+
+/** 会员订单单笔向微信查单同步（已支付未发货则补发货） POST /api/admin/virtual-orders/{outTradeNo}/sync */
+export function syncVirtualOrder(outTradeNo: string) {
+  return request.post<unknown, VirtualPaySyncResult>(
+    `/admin/virtual-orders/${encodeURIComponent(outTradeNo)}/sync`,
+  )
 }

@@ -153,6 +153,49 @@ function route(config: AxiosRequestConfig): AxiosResponse {
     }
   }
 
+  // 会员订单（微信虚拟支付）
+  if (seg[1] === 'virtual-orders') {
+    if (method === 'get' && seg.length === 2) {
+      const page = Number(params.page ?? 1)
+      const size = Number(params.size ?? 10)
+      const status = String(params.status ?? '')
+      const no = String(params.out_trade_no ?? '')
+      const result = [...db.virtualOrders]
+        .reverse()
+        .filter((o) => !status || o.status === status)
+        .filter((o) => !no || o.out_trade_no.includes(no))
+      return respond(
+        config,
+        ok({ list: result.slice((page - 1) * size, page * size), total: result.length, page, size }),
+      )
+    }
+    const vOrder = db.virtualOrders.find((o) => o.out_trade_no === seg[2])
+    if (!vOrder) return respond(config, fail(404, '订单不存在'), 404)
+    if (method === 'post' && seg[3] === 'sync') {
+      // 模拟向微信查单：待支付订单视为已支付并补发货
+      if (vOrder.status === 'CREATED') {
+        vOrder.status = 'DELIVERED'
+        vOrder.paid_at = now()
+        vOrder.delivered_at = now()
+        vOrder.wx_order_id = `wx${Date.now()}`
+        vOrder.member_type = 'forever'
+        vOrder.is_member = true
+      }
+      audit('虚拟支付同步', vOrder.out_trade_no, `状态 ${vOrder.status}`)
+      return respond(
+        config,
+        ok({
+          out_trade_no: vOrder.out_trade_no,
+          status: vOrder.status,
+          paid: vOrder.status === 'DELIVERED',
+          member_type: vOrder.member_type,
+          member_expire_at: null,
+          is_member: vOrder.is_member,
+        }),
+      )
+    }
+  }
+
   // 设计预检
   if (seg[1] === 'prechecks') {
     if (method === 'get' && seg.length === 2) {

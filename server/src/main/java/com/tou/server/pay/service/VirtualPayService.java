@@ -210,6 +210,29 @@ public class VirtualPayService {
     }
 
     /**
+     * 后台按单号同步订单：无归属校验，调微信 query_order 核实支付状态，
+     * 已支付未发货则幂等补发货（发货审计 actor 为当前管理员），返回会员开通结果。
+     */
+    public Map<String, Object> adminSync(String outTradeNo) {
+        VirtualPayOrder order = orderMapper.selectById(outTradeNo);
+        if (order == null) {
+            throw BizException.notFound("订单");
+        }
+        if (!STATUS_DELIVERED.equals(order.getStatus())) {
+            if (!virtualPayProperties.isConfigured()) {
+                throw new BizException(500, "虚拟支付未配置");
+            }
+            order = confirmAndSync(order);
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("out_trade_no", order.getOutTradeNo());
+        detail.put("status", order.getStatus());
+        auditService.log(SecurityUtils.actor(), "virtual_pay.admin_sync",
+                "virtual_pay_order:" + order.getOutTradeNo(), toJson(detail));
+        return toQueryView(order);
+    }
+
+    /**
      * 微信发货推送（匿名）：兼容 XML / JSON、大小写字段与 CDATA。
      * 匿名回调不可直接信任报文，先调微信 query_order 核实已支付再幂等发货，失败返回非 0 ErrCode 供微信重试。
      */
