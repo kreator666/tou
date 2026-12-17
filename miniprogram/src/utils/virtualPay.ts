@@ -58,6 +58,34 @@ export function canUseVirtualPayment(): boolean {
   return true
 }
 
+/** 官方错误码表（wx.requestVirtualPayment 文档）中不可重试/需修正配置的错误 */
+const SIGN_FAIL_MESSAGES: Record<number, string> = {
+  [-15001]: '支付参数错误（-15001），请重试',
+  [-15002]: '支付单号重复（-15002），请重新下单',
+  [-15004]: '币种配置错误（-15004），请联系开发排查',
+  [-15005]: '用户态签名校验失败（-15005），请重新下单',
+  [-15006]: '支付签名校验失败（-15006），请稍后重试',
+  [-15007]: '登录态已过期（-15007），请重新进入小程序后再试',
+  [-15008]: '二级商户进件未完成（-15008），请联系微信商户平台',
+  [-15009]: '代币未发布（-15009），请检查米大师后台',
+  [-15010]: '道具未发布（-15010），请在米大师后台发布道具',
+  [-15011]: '环境配置错误（-15011）：现网下单 env 只能为 0',
+  [-15012]: '订单已关单（-15012），请重新下单',
+  [-15013]: '道具价格与后台配置不一致（-15013），请核对道具定价',
+  [-15014]: '道具发布生效中（-15014），约 10 分钟后可支付，请稍后再试',
+  [-15016]: '支付参数格式错误（-15016），请联系开发排查',
+  [-15017]: '商家收款受限（-15017），请登录微信商户平台查看原因',
+  [-15018]: '道具审核未通过（-15018），请在米大师后台检查',
+  [-15019]: '商户受限（-15019），请登录微信商户平台查看原因',
+}
+
+/** 官方错误码表中可稍后重试的瞬时错误 */
+const RETRYABLE_MESSAGES: Record<number, string> = {
+  [-15003]: '支付系统繁忙（-15003），请稍后重试',
+  [-15020]: '操作过快（-15020），请稍后再试',
+  [-15021]: '小程序被限频（-15021），请稍后再试',
+}
+
 /** 将微信原生 fail 回调归一化为可读错误 */
 export function normalizeVirtualPayError(err: unknown): VirtualPayError {
   if (err instanceof VirtualPayError) return err
@@ -68,19 +96,15 @@ export function normalizeVirtualPayError(err: unknown): VirtualPayError {
   if (errCode === -2 || /cancel/i.test(errMsg)) {
     return new VirtualPayError('cancel', '已取消支付', errCode, err)
   }
-  if (errCode === -15007) {
-    return new VirtualPayError('sign', '登录态已过期，请重新登录后再试', errCode, err)
+  const signMsg = errCode !== undefined ? SIGN_FAIL_MESSAGES[errCode] : undefined
+  if (signMsg) {
+    return new VirtualPayError('sign', signMsg, errCode, err)
   }
-  if (errCode === -15005 || errCode === -15006) {
-    return new VirtualPayError('sign', '支付签名验证失败，请重新下单', errCode, err)
+  const retryMsg = errCode !== undefined ? RETRYABLE_MESSAGES[errCode] : undefined
+  if (retryMsg) {
+    return new VirtualPayError('network', retryMsg, errCode, err)
   }
-  if (errCode === -15002 || errCode === -15010 || errCode === -15013) {
-    return new VirtualPayError('sign', '支付参数校验失败，请稍后重试', errCode, err)
-  }
-  if (errCode === -15011) {
-    return new VirtualPayError('unsupported', '当前微信版本或设备不支持虚拟支付', errCode, err)
-  }
-  if (errCode === -15001 || /network|timeout|timed out/i.test(errMsg)) {
+  if (/network|timeout|timed out/i.test(errMsg)) {
     return new VirtualPayError('network', '支付网络异常，可重试或点击查询到账', errCode, err)
   }
   return new VirtualPayError(

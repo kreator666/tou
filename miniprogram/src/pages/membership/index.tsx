@@ -211,7 +211,13 @@ export default function MembershipPage() {
     } catch (e) {
       if (!mountedRef.current) return
       if (e instanceof VirtualPayError) {
-        Taro.showToast({ title: e.message, icon: 'none' })
+        console.error(
+          '[virtualPay] 支付失败',
+          `kind=${e.kind} errCode=${e.errCode ?? 'n/a'}`,
+          e.message,
+          e.raw
+        )
+        Taro.showToast({ title: e.message, icon: 'none', duration: 3000 })
         if (e.kind !== 'network' && e.kind !== 'unknown') {
           setPendingOrderNo('')
         }
