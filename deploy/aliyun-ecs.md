@@ -87,6 +87,14 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - 修复小程序原生 `<input>` 默认高度被 padding 挤压成半高的问题（全局及编辑器/登录/数量输入框统一显式 `height` 与 `line-height`）；彻底移除 `123456` 模拟验证码与 Mock 微信登录，前端 `MOCK_ENABLED` 默认改为 `false`。
 - 真机上线前需在微信公众平台「开发管理 → 服务器域名」将 `https://comedyclaw.cn` 加入 `request` 合法域名。
 
+### 2026-12-17 会员订单管理上线记录
+- 后端新增 `GET /api/admin/virtual-orders`（本地 `virtual_pay_order` 全量分页/状态与单号筛选，openid 脱敏）与 `POST /api/admin/virtual-orders/{outTradeNo}/sync`（调微信 query_order 核实，已支付未发货幂等补发货）；微信虚拟支付仅有按单号查单接口、无全量拉单 API，列表以本地表为事实源
+- 管理后台新增「会员订单」页（侧栏/登录页/页面标题同步改为「碰头管理后台」）；本版 admin 产物 `index-_AEzHYFh.js`
+- `query_order` 非 0 报错带出微信 errcode/errmsg；errcode 268490002（数据不存在）单独映射为「微信侧无此订单（支付未实际发起）」——待支付单同步时若用户未实际走到微信支付侧即为此提示，管理员可据此判断 abandons
+- 线上验证（2026-12-17 15:50）：`/api/config/public` code:0；admin 登录 + 列表 + 已发货单同步（跳微信直接返回会员视图）+ 待支付单同步（微信侧无单，返回明确文案）均符合预期；jar 备份 `tou-server.jar.bak.20261217-memberorders`
+- 线上已出现首笔真实虚拟支付：VP20261216170614063222（memberForever，DELIVERED，含微信单号）
+- 小程序虚拟支付错误码表对齐官方（-15001～-15021，含 -15014 道具发布生效中）；weapp 包需在微信开发者工具重新上传发版后对用户生效
+
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 
 **Taro H5 入口 query 参数**：hash 路由启动时会把入口 URL 的 query（如 `#/pages/login/index?mode=register`）从地址栏规范化掉，`src/index.html` 已在 Taro 启动前把原始 hash 暂存到 `window.__TOU_ENTRY_HASH__`，页面读取入口参数需带这个兜底（参考 `pages/login/index.tsx`）。

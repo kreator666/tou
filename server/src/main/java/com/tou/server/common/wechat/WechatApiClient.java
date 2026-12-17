@@ -24,6 +24,9 @@ public class WechatApiClient {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
+    /** 微信 xpay「数据不存在」：下单仅落本地、用户未实际走到微信支付侧时查单返回 */
+    private static final int WX_ERR_ORDER_NOT_FOUND = 268490002;
+
     private final WechatMiniappProperties properties;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -86,12 +89,15 @@ public class WechatApiClient {
             int errcode = node.path("errcode").asInt(0);
             if (errcode != 0) {
                 log.warn("微信 xpay/query_order 失败: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
-                throw new BizException(502, "微信订单查询失败");
+                if (errcode == WX_ERR_ORDER_NOT_FOUND) {
+                    throw new BizException(502, "微信侧无此订单（支付未实际发起）");
+                }
+                throw new BizException(502, "微信订单查询失败: " + errcode + " " + node.path("errmsg").asText(""));
             }
             JsonNode order = node.path("order");
             if (!order.isObject()) {
                 log.warn("微信 xpay/query_order 缺少 order 字段");
-                throw new BizException(502, "微信订单查询失败");
+                throw new BizException(502, "微信订单查询失败: 响应缺少 order");
             }
             long paidTime = order.path("paid_time").asLong(0L);
             return new VirtualOrder(
