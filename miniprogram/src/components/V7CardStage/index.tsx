@@ -20,6 +20,8 @@ export interface V7CardStageProps {
   themeKey?: string
   surfaceConfig?: V7SurfaceConfig | null
   staticFrame?: boolean
+  /** 纯 WebView 静态渲染：不创建 canvas，改用主题 fallback 渐变。用于 scroll-view 内的缩略图（原生 canvas 不跟随滚动会漂移） */
+  plain?: boolean
   className?: string
 }
 
@@ -86,6 +88,7 @@ export default function V7CardStage({
   themeKey = 'flow',
   surfaceConfig,
   staticFrame = false,
+  plain = false,
   className = '',
 }: V7CardStageProps) {
   const canvasId = useMemo(() => `v7-stage-${Math.random().toString(36).slice(2, 10)}`, [])
@@ -170,6 +173,8 @@ export default function V7CardStage({
   useEffect(() => {
     let alive = true
     let ro: ResizeObserver | null = null
+
+    if (plain) return
 
     const setupH5 = () => {
       const wrap: HTMLElement | null =
@@ -267,7 +272,7 @@ export default function V7CardStage({
       rendererRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasId])
+  }, [canvasId, plain])
 
   useEffect(() => {
     if (!ready) return
@@ -309,7 +314,7 @@ export default function V7CardStage({
 
   return (
     <View className={`v7-card-stage ${className}`} ref={wrapRef}>
-      {!IS_H5 && (
+      {!IS_H5 && !plain && (
         <Canvas
           type='2d'
           id={canvasId}
@@ -317,7 +322,7 @@ export default function V7CardStage({
           onError={() => setCanvasFailed(true)}
         />
       )}
-      {canvasFailed && (
+      {(plain || canvasFailed) && (
         <View className='v7-card-stage__fallback' style={{ background: preset.fallback }} />
       )}
       <View

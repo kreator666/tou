@@ -1,4 +1,4 @@
-import { View } from '@tarojs/components'
+import { Image, Text, View } from '@tarojs/components'
 import type { CSSProperties } from 'react'
 import type {
   AvatarConfig,
@@ -33,6 +33,12 @@ export interface V7CardFaceProps {
   avatarConfig?: AvatarConfig | null
   showPrefixes?: boolean
   staticFrame?: boolean
+  /**
+   * 纯 WebView 静态渲染：不创建 canvas，头像/文字用普通 View/Image/Text 而非 cover-view。
+   * cover-view 与 canvas 属小程序原生层，不跟随 scroll-view 滚动、不吃祖先 transform:scale，
+   * 嵌在滚动列表里滑动时头像/名字会相对卡片漂移；列表缩略图请开启本模式。
+   */
+  plain?: boolean
   selectedId?: string | null
   overflowIds?: string[]
   editable?: boolean
@@ -59,6 +65,7 @@ export default function V7CardFace({
   avatarConfig,
   showPrefixes = false,
   staticFrame = false,
+  plain = false,
   selectedId,
   overflowIds = [],
   editable = false,
@@ -75,6 +82,9 @@ export default function V7CardFace({
 }: V7CardFaceProps) {
   const isGrid = mode === 'grid'
   const visibleItems = items.filter((item) => !item.hidden)
+  const FaceView: any = plain ? View : OverlayView
+  const FaceText: any = plain ? Text : OverlayText
+  const FaceImage: any = plain ? Image : OverlayImage
 
   return (
     <View
@@ -90,10 +100,11 @@ export default function V7CardFace({
         themeKey={themeKey}
         surfaceConfig={surfaceConfig}
         staticFrame={staticFrame}
+        plain={plain}
         className='v7-card-face__stage'
       />
       {isGrid && showGrid && (
-        <OverlayView className='v7-card-face__grid'>
+        <FaceView className='v7-card-face__grid'>
           {Array.from({ length: GRID_CELL_COUNT }, (_, index) => {
             const point = gridCellPoint(index)
             const occupant = visibleItems.find(
@@ -108,30 +119,30 @@ export default function V7CardFace({
                 : 'occupied'
               : 'empty'
             return (
-              <OverlayView
+              <FaceView
                 key={index}
                 className={`v7-card-face__cell v7-card-face__cell--${state}`}
                 onClick={() => onGridCellClick?.(index)}
               />
             )
           })}
-        </OverlayView>
+        </FaceView>
       )}
       {avatarConfig?.visible !== false && (
-        <OverlayView
+        <FaceView
           className={`v7-card-face__avatar ${selectedId === '__avatar__' ? 'v7-card-face__avatar--selected' : ''}`}
           style={getAvatarStyle(avatarConfig)}
           data-item-id='__avatar__'
-          onTouchStart={(e) => onAvatarTouchStart?.(e)}
+          onTouchStart={(e: any) => onAvatarTouchStart?.(e)}
         >
           {avatarUrl ? (
-            <OverlayImage className='v7-card-face__avatar-img' src={resolveMediaUrl(avatarUrl)} mode='aspectFill' />
+            <FaceImage className='v7-card-face__avatar-img' src={resolveMediaUrl(avatarUrl)} mode='aspectFill' />
           ) : (
-            <OverlayView className='v7-card-face__avatar-fallback'>
-              <OverlayText>{(fields.name || '碰').slice(0, 1)}</OverlayText>
-            </OverlayView>
+            <FaceView className='v7-card-face__avatar-fallback'>
+              <FaceText>{(fields.name || '碰').slice(0, 1)}</FaceText>
+            </FaceView>
           )}
-        </OverlayView>
+        </FaceView>
       )}
       {visibleItems.map((item) => {
         const label = formatItemLabel(item, fields, showPrefixes)
@@ -145,23 +156,23 @@ export default function V7CardFace({
         const overflow = overflowIds.includes(item.id)
         const selected = item.id === selectedId
         return (
-          <OverlayView
+          <FaceView
             key={item.id}
             className={`v7-card-face__block ${item.field === 'name' ? 'v7-card-face__block--name' : ''} ${item.field === 'bio' ? 'v7-card-face__block--bio' : ''} ${selected ? 'v7-card-face__block--selected' : ''} ${overflow ? 'v7-card-face__block--overflow' : ''}`}
             style={style}
             data-item-id={item.id}
-            onTouchStart={(e) => onItemTouchStart?.(e, item)}
+            onTouchStart={(e: any) => onItemTouchStart?.(e, item)}
           >
-            {IS_H5 ? label : <OverlayView className='v7-card-face__block-text'>{label}</OverlayView>}
+            {IS_H5 || plain ? label : <OverlayView className='v7-card-face__block-text'>{label}</OverlayView>}
             {isGrid && editable && selected && (
-              <OverlayText className='v7-card-face__block-tag'>
+              <FaceText className='v7-card-face__block-tag'>
                 {CARD_FIELD_LABELS[item.field || ''] || '文本'} · {getItemSpan(item)}格
-              </OverlayText>
+              </FaceText>
             )}
-          </OverlayView>
+          </FaceView>
         )
       })}
-      {statusText && <OverlayView className='v7-card-face__status'>{statusText}</OverlayView>}
+      {statusText && <FaceView className='v7-card-face__status'>{statusText}</FaceView>}
     </View>
   )
 }

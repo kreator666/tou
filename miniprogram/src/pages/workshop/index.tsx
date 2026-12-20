@@ -429,6 +429,7 @@ export default function WorkshopPage() {
                                 avatarConfig={card.avatar_config}
                                 showPrefixes={card.show_prefixes}
                                 staticFrame
+                                plain
                               />
                             </View>
                           </View>
