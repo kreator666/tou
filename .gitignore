@@ -19,6 +19,7 @@ dist-h5/
 !.env.sample
 server/application-local.yml
 miniprogram/project.private.config.json
+*.key
 
 # ---- IDE / 系统 ----
 .idea/

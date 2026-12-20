@@ -9,7 +9,7 @@
 | 公网 IP | `47.86.55.179`（cn-hongkong，Alibaba Cloud Linux 4，2C/3.5G） |
 | SSH | `ssh claw`（`~/.ssh/claw_deploy` 免密密钥，root） |
 | 备用通道 | `workbench exec -r cn-hongkong -i i-j6cefwm4czuvg3uklqpk -c "<cmd>"` |
-| 安全组 | 仅放行 22/80/443（**未新开端口**，全部走 443 路径分流） |
+| 安全组 | ~~仅放行 22/80/443~~ 2026-12-18 实测 **8000 也在对外放行**（cd-agent 直连入口，即本次入侵根因，待控制台关闭；4111 建议一并核对） |
 
 ## 访问入口（生产/演示环境）
 
@@ -94,6 +94,19 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - 线上验证（2026-12-17 15:50）：`/api/config/public` code:0；admin 登录 + 列表 + 已发货单同步（跳微信直接返回会员视图）+ 待支付单同步（微信侧无单，返回明确文案）均符合预期；jar 备份 `tou-server.jar.bak.20261217-memberorders`
 - 线上已出现首笔真实虚拟支付：VP20261216170614063222（memberForever，DELIVERED，含微信单号）
 - 小程序虚拟支付错误码表对齐官方（-15001～-15021，含 -15014 道具发布生效中）；weapp 包需在微信开发者工具重新上传发版后对用户生效
+
+### 2026-12-18 安全事件处置记录（入侵溯源）
+- **时间线**：11-13 起攻击者经 cd-agent 公网 eval 接口（任意写文件）探测；11-17 07:59 植入 `/root/.kwork`（Go 版 Cobalt Strike 载荷，sha256 `21fc4cc8889ddb2f1d82886d899d1a566b1f075c37a243b689e2e1716303d56d`），双持久化（`kworker-crypto.service` + root crontab 每 10 分钟保活），同时写入 SSH 公钥 `cs-pentest-f9d80bb1`（来源 IP `154.36.161.239`）；12-01 14:47 二次回访，导出进程 env（OPENAI/MOONSHOT/DASHSCOPE/WJ/LANGSMITH/ANYWAY 商户密钥、`ADMIN_PASSWORD`）、bash 历史、Redis 数据、git 配置，**90 个转储文件放在 web 根目录公开可下载**
+- **当日处置**：停用并删除全部持久化、清除木马进程、移除攻击者公钥、撤下 web 根全部泄露/探测文件；所有证据隔离于 `/root/incident-20261117/`（样本 chmod 000 留证）
+- **根因修复（2026-12-18 完成，cd-agent `dd43cde`）**：`/skills/install`、`/skills/{name}` 卸载、`/skills/reload` 改为 `require_admin`（skill.py 会被服务端 import 执行）；eval 动态加载 skill_name 防路径穿越；JWT 引入 `.env` 的 `SECRET_KEY`（原为硬编码公开值，可伪造管理员 token）；uvicorn 收回 `127.0.0.1:8000` 并改 systemd `cd-agent.service` 托管（勿再用 nohup/0.0.0.0/--reload）；删除攻击者注册的 13 个账号；tou 的 `tou-server.service` 增加 `SERVER_ADDRESS=127.0.0.1`（8080 不再对外监听）并 chmod 600；已删除攻击者的 13 个注册账号（备份于 incident 目录）
+- **服务器侧密钥已轮换（2026-12-18）**：cd-agent `ADMIN_PASSWORD` + 新增 `SECRET_KEY`（旧 JWT 全失效）、tou PG 密码 / `JWT_SECRET` / 管理后台 admin 密码（均存 `/root/incident-20261117/rotated-secrets.txt`，root 600）；系统已打安全补丁并重启（内核 6.6.102-9.2，198 天来首次重启，全服务自愈）
+- **仍需人工处理（P0）**：① 云端密钥只能在平台侧轮换——`OPENAI_API_KEY` / `MOONSHOT_API_KEY` / `DASHSCOPE_API_KEY` / `WJ_API_KEY` / `LANGSMITH_API_KEY` / `ANYWAY_MERCHANT_API_KEY` / `ANYWAY_WEBHOOK_SIGNING_KEY`（均已泄露）、微信小程序 AppSecret（公众平台重置后更新 `/opt/tou/server/tou-server.env`）、acme.sh 账户密钥与 comedyclaw.cn 证书私钥（攻击者已枚举）；② 阿里云控制台删除安全组 8000 入方向规则（本机 workbench AK 已禁用无法程序化操作；主机层已不受影响）；③ 评估更换系统盘重装（root 载荷曾运行 35 天，虽全盘排查未见其他持久化，重装最稳妥）
+
+### 2026-12-20 小程序 AppID 重新申请（响应密钥泄露）
+
+- 旧小程序 `wx607bd40a0986883b` 的 AppSecret 已在入侵事件中泄露，放弃重置，直接重新申请新小程序 `wxc4d876e78ce933c9`（替代 12-18 P0① 的「重置 AppSecret」方案）。本仓库已同步：`miniprogram/project.config.json` 与本地 `server/application-local.yml` 换用新 AppID/Secret（`env-version` 保持 develop，发版后改 release）；上传密钥 `private.wxc4d876e78ce933c9.key` 放在 `miniprogram/` 根（`.gitignore` 已忽略 `*.key`），供 miniprogram-ci 免登录上传。
+- **ECS 已同步（2026-12-20 16:37）**：`/opt/tou/server/tou-server.env` 更新 `WECHAT_MINIAPP_APPID` / `WECHAT_MINIAPP_SECRET`（备份 `tou-server.env.bak.20261220-appid`；`WECHAT_VIRTUAL_*` 四项注释置空——旧主体密钥既失效也已泄露，不留存）并 `systemctl restart tou-server`（10.2s 启动完成，重启后无 ERROR）。验证：ECS 直连微信 `jscode2session`（假 code）返回 `errcode=40029 invalid code`，即新 AppID/Secret 已被微信接受（密钥错应返回 40001/40125）；公网 `POST /api/auth/wechat` 返回 400 通用文案，应用日志确认运行中服务已用新凭证调微信。
+- **注意**：openid 与 AppID 绑定，旧用户在新小程序下 openid 会变，库内既有 `wechat_openid` 关联不再命中；米大师虚拟支付 `offer-id`/AppKey 属旧主体，需在新小程序下重新开通后更新本地 yml 与 ECS 的 `WECHAT_VIRTUAL_*`（两侧均已注释置空）；公众平台还需为新 AppID 重新配置 request 合法域名（`https://comedyclaw.cn`）与（非个人主体时）Scheme 权限。
 
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 
