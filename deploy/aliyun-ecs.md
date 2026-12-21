@@ -108,6 +108,13 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - **ECS 已同步（2026-12-20 16:37）**：`/opt/tou/server/tou-server.env` 更新 `WECHAT_MINIAPP_APPID` / `WECHAT_MINIAPP_SECRET`（备份 `tou-server.env.bak.20261220-appid`；`WECHAT_VIRTUAL_*` 四项注释置空——旧主体密钥既失效也已泄露，不留存）并 `systemctl restart tou-server`（10.2s 启动完成，重启后无 ERROR）。验证：ECS 直连微信 `jscode2session`（假 code）返回 `errcode=40029 invalid code`，即新 AppID/Secret 已被微信接受（密钥错应返回 40001/40125）；公网 `POST /api/auth/wechat` 返回 400 通用文案，应用日志确认运行中服务已用新凭证调微信。
 - **注意**：openid 与 AppID 绑定，旧用户在新小程序下 openid 会变，库内既有 `wechat_openid` 关联不再命中；米大师虚拟支付 `offer-id`/AppKey 属旧主体，需在新小程序下重新开通后更新本地 yml 与 ECS 的 `WECHAT_VIRTUAL_*`（两侧均已注释置空）；公众平台还需为新 AppID 重新配置 request 合法域名（`https://comedyclaw.cn`）与（非个人主体时）Scheme 权限。
 
+### 2026-12-21 小程序企业主体与发版推进
+
+- 公众平台已为新 AppID 配置 request 合法域名（`https://comedyclaw.cn`）；新小程序主体为**企业**（非个人）。
+- ECS `WECHAT_MINIAPP_ENV` 与本地 `application-local.yml` 已由 `develop` 切回 `release` 并重启（服务 active，`/api/config/public` code:0）。
+- Scheme 权限验证：`generatescheme` 不再报 85407（个人主体无权限），企业主体权限已通过；当前报 `85079 miniprogram has no online release`——**线上版本尚未生效**。公众平台「版本管理」出现线上版本后 `/api/p/{token}/scheme` 即可直接返回 openlink，无需再改配置；体验成员 interim 测试可把 env 临时改 `trial`。
+- 企业主体意味着可开微信支付商户号 + 标准版交易组件售卖实体名片；米大师虚拟支付密钥仍属旧主体，会员售卖恢复需在新主体下重新申请。
+
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 
 **Taro H5 入口 query 参数**：hash 路由启动时会把入口 URL 的 query（如 `#/pages/login/index?mode=register`）从地址栏规范化掉，`src/index.html` 已在 Taro 启动前把原始 hash 暂存到 `window.__TOU_ENTRY_HASH__`，页面读取入口参数需带这个兜底（参考 `pages/login/index.tsx`）。
