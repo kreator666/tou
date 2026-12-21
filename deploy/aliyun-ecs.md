@@ -115,6 +115,13 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - Scheme 权限验证：`generatescheme` 不再报 85407（个人主体无权限），企业主体权限已通过；当前报 `85079 miniprogram has no online release`——**线上版本尚未生效**。公众平台「版本管理」出现线上版本后 `/api/p/{token}/scheme` 即可直接返回 openlink，无需再改配置；体验成员 interim 测试可把 env 临时改 `trial`。
 - 企业主体意味着可开微信支付商户号 + 标准版交易组件售卖实体名片；米大师虚拟支付密钥仍属旧主体，会员售卖恢复需在新主体下重新申请。
 
+### 2026-12-21 提审与合规配置（浏览器代办）
+
+- **版本 1.0.0 已提交审核**（14:07:48，预计 1-7 天）；备案（平台审核中）不阻塞提审，但**发布前必须备案通过**。
+- **用户隐私保护指引已如实更新并生效**：手机号/邮箱（注册登录）、地址（收货）、订单信息、发布内容（名片）、选中的照片或视频（相册上传）、摄像头（拍摄上传）；联系方式 contact@comedyclaw.cn（占位，可换真实客服邮箱）。
+- **审核测试账号已在生产库创建**：`19900000001` / `Tou123456`（BCrypt，已验证密码登录 code:0），同时提审说明中注明微信一键登录路径。
+- 提审信息：需登录使用；订单中心 path `pages/orders/index`；版本描述见提审页。
+
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 
 **Taro H5 入口 query 参数**：hash 路由启动时会把入口 URL 的 query（如 `#/pages/login/index?mode=register`）从地址栏规范化掉，`src/index.html` 已在 Taro 启动前把原始 hash 暂存到 `window.__TOU_ENTRY_HASH__`，页面读取入口参数需带这个兜底（参考 `pages/login/index.tsx`）。
