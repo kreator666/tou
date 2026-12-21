@@ -52,6 +52,12 @@ public class OrderController {
         return R.ok(orderService.mockPay(SecurityUtils.currentUserId(), id));
     }
 
+    /** 微信支付 v3 JSAPI 下单：返回 wx.requestPayment 参数（timeStamp/nonceStr/package/signType/paySign） */
+    @PostMapping("/{id}/pay/wechat")
+    public R<Map<String, Object>> payWechat(@PathVariable Long id) {
+        return R.ok(orderService.payWithWechat(SecurityUtils.currentUserId(), id));
+    }
+
     /** 申请售后：{type:错印|破损|芯片故障, reason} */
     @PostMapping("/{id}/aftersale")
     public R<Map<String, Object>> aftersale(@PathVariable Long id,

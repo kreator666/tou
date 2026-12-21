@@ -483,6 +483,17 @@ export interface Order {
   updated_at: string
 }
 
+/** 微信支付 v3 JSAPI 下单返回参数（后端 WechatPayService，直传 Taro.requestPayment） */
+export interface WechatPrepayParams {
+  timeStamp: string
+  nonceStr: string
+  /** 预支付交易会话标识，固定前缀 prepay_id=... */
+  package: string
+  /** 签名方式，v3 固定 RSA */
+  signType: string
+  paySign: string
+}
+
 /** 实体卡状态 */
 export type CardStatus = 'inactive' | 'active' | 'lost' | 'disabled'
 

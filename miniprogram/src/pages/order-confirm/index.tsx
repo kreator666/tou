@@ -1,10 +1,11 @@
-// 确认订单页：动态材质/数量 + 价格明细（SKU 单价 × 数量 + 运费，实际以服务端结算为准）+ 地址表单 + 提交/模拟支付
+// 确认订单页：动态材质/数量 + 价格明细（SKU 单价 × 数量 + 运费，实际以服务端结算为准）+ 地址表单 + 提交/支付（微信支付，TARO_APP_PAY_MOCK=true 时模拟支付）
 import { View, Text, Button, Input } from '@tarojs/components'
 import Taro, { useDidShow } from '@tarojs/taro'
 import { useEffect, useRef, useState } from 'react'
-import { createOrder, getPublicConfig, mockPayOrder } from '@/api/order'
+import { createOrder, getPublicConfig, mockPayOrder, payWechat } from '@/api/order'
 import { Address, Order, PublicConfig } from '@/api/types'
 import ThemeRoot from '@/components/ThemeRoot'
+import { PAY_MOCK_ENABLED } from '@/config'
 import {
   parseSkuUnitPrice,
   resolveSkuUnitPrice,
@@ -29,6 +30,7 @@ export default function OrderConfirmPage() {
   const [templateId, setTemplateId] = useState('')
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [paying, setPaying] = useState(false)
   const hasParamSkuRef = useRef(false)
   const userPickedRef = useRef(false)
 
@@ -106,9 +108,7 @@ export default function OrderConfirmPage() {
   }
 
   /**
-   * 模拟支付（仅 mock/联调环境）
-   * TODO(正式环境)：改为 Taro.requestPayment 拉起微信支付，
-   * 支付结果以服务端 /api/pay/wechat/notify 回调为准
+   * 模拟支付（仅 TARO_APP_PAY_MOCK=true 的联调环境）
    */
   const handleMockPay = async () => {
     if (!createdOrder) return
@@ -117,6 +117,34 @@ export default function OrderConfirmPage() {
     setTimeout(() => {
       Taro.redirectTo({ url: `/pages/order-detail/index?orderId=${order.order_id}` })
     }, 500)
+  }
+
+  /**
+   * 真实微信支付：后端 v3 JSAPI 下单返回 prepay 参数 → wx.requestPayment 拉起收银台。
+   * 支付结果以服务端 /api/pay/wechat/notify 回调为准；fail/cancel 均提示「支付未完成」。
+   */
+  const handleWechatPay = async () => {
+    if (!createdOrder || paying) return
+    setPaying(true)
+    try {
+      const params = await payWechat(createdOrder.order_id)
+      await Taro.requestPayment({
+        timeStamp: params.timeStamp,
+        nonceStr: params.nonceStr,
+        package: params.package,
+        signType: params.signType,
+        paySign: params.paySign,
+      })
+      Taro.showToast({ title: '支付成功', icon: 'success' })
+      setTimeout(() => {
+        Taro.redirectTo({ url: `/pages/order-detail/index?orderId=${createdOrder.order_id}` })
+      }, 500)
+    } catch {
+      // request 层已 toast 下单类错误；支付取消/失败统一提示
+      Taro.showToast({ title: '支付未完成', icon: 'none' })
+    } finally {
+      setPaying(false)
+    }
   }
 
   return (
@@ -237,10 +265,25 @@ export default function OrderConfirmPage() {
         ) : (
           <View className='card order-confirm__pay-box'>
             <Text className='text-title'>订单已创建（{createdOrder.order_no}）</Text>
-            <Text className='text-secondary'>当前为模拟支付；正式环境将拉起微信支付</Text>
-            <Button className='btn btn--accent' onClick={handleMockPay}>
-              模拟支付 ¥{formatYuan(createdOrder.total)}
-            </Button>
+            {PAY_MOCK_ENABLED ? (
+              <>
+                <Text className='text-secondary'>当前为模拟支付；正式环境将拉起微信支付</Text>
+                <Button className='btn btn--accent' onClick={handleMockPay}>
+                  模拟支付 ¥{formatYuan(createdOrder.total)}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Text className='text-secondary'>点击下方按钮拉起微信支付</Text>
+                <Button
+                  className={`btn btn--accent ${paying ? 'btn--disabled' : ''}`}
+                  disabled={paying}
+                  onClick={handleWechatPay}
+                >
+                  微信支付 ¥{formatYuan(createdOrder.total)}
+                </Button>
+              </>
+            )}
           </View>
         )}
       </View>

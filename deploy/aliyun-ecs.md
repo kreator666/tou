@@ -122,6 +122,15 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - **审核测试账号已在生产库创建**：`19900000001` / `Tou123456`（BCrypt，已验证密码登录 code:0），同时提审说明中注明微信一键登录路径。
 - 提审信息：需登录使用；订单中心 path `pages/orders/index`；版本描述见提审页。
 
+### 2026-12-21 微信支付商户接入与支付链路（浏览器代办）
+
+- **商户号 1012554838**（普通商户，北京图灵智约科技有限公司，与小程序主体一致）已关联 AppID 并授权；MP 侧「微信支付→商户号管理」确认。
+- **API 安全三项已配**：APIv3 密钥（2026-12-21 设置）、商户 API 证书（序列号 `2732275AB263F5366009224185A2F72718AA6464`，有效期至 2031-12-20，经 WXCertUtil 工具申请，私钥仅存本地/服务器文件）、**微信支付公钥**（`PUB_KEY_ID_0111213788742026122100292168002203`，新商户无 RSA 平台证书，必须公钥模式）。
+- **密钥部署**：`/opt/tou/server/wxpay/`（`apiclient_key.pem` 600 / `apiclient_cert.pem` 644 / `wxp_pub_key.pem` 644）；`tou-server.env` 增加 `WECHAT_PAY_*` 七项（mchid/apiv3-key/cert-serial-no/private-key-path/notify-url/public-key-id/public-key-path，备份 `tou-server.env.bak.20261221-wxpay`）。
+- **代码已上线**（`feat` 提交见 GitHub）：wechatpay-java 0.2.17，公钥模式 `RSAPublicKeyConfig`；`POST /api/orders/{id}/pay/wechat` 下单、`POST /api/pay/wechat/notify` 回调验签解密+幂等；初始化失败不再拖垮启动（未就绪返回 503 明确文案）。启动日志确认「微信支付初始化完成（公钥模式）」。
+- **注意**：微信商户平台 PC 会话极短（闲置即过期），操作前需超管微信扫码；证书工具 WXCertUtil 需管理员运行（UIPI 会拦截非提权输入）。
+- **待办**：小程序端真实支付需重新上传 weapp 包并发版后生效；交易组件（实物订单同步）随卖货到量后开通；退款链路待接。
+
 **Taro 环境变量注入（白屏教训，2026-12-01）**：`TARO_APP_*` 变量由 `miniprogram/config/index.ts` 的 `defineConstants` 无条件注入（未设置=空串，走 `src/config` 默认值分支）。新增 `process.env.TARO_APP_XXX` 引用时必须同步加进 defineConstants——未设置的变量会以字面量残留在产物里，浏览器运行时 `process is not defined`，**整个应用白屏**。构建后可用 `grep -o "process\.env\.[A-Z_a-z]*" dist-h5/js/*.js` 检查残留（应为空）。
 
 **Taro H5 入口 query 参数**：hash 路由启动时会把入口 URL 的 query（如 `#/pages/login/index?mode=register`）从地址栏规范化掉，`src/index.html` 已在 Taro 启动前把原始 hash 暂存到 `window.__TOU_ENTRY_HASH__`，页面读取入口参数需带这个兜底（参考 `pages/login/index.tsx`）。

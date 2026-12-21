@@ -59,6 +59,17 @@ wechat:
     sandbox-app-key: ${WECHAT_VIRTUAL_SANDBOX_APP_KEY:}
     prod-app-key: ${WECHAT_VIRTUAL_PROD_APP_KEY:}
     env: ${WECHAT_VIRTUAL_ENV:0}
+  # 微信支付 v3（JSAPI 小程序支付，实体商品订单）
+  # 新商户（无 RSA 平台证书）必须用「微信支付公钥」模式：商户平台 → 账户中心 → API安全 →
+  # 验证微信支付身份 → 微信支付公钥，申请后得到 public-key-id + 公钥 PEM（public-key-path）
+  pay:
+    mchid: ${WECHAT_PAY_MCHID:}
+    apiv3-key: ${WECHAT_PAY_APIV3_KEY:}
+    cert-serial-no: ${WECHAT_PAY_CERT_SERIAL_NO:}
+    private-key-path: ${WECHAT_PAY_PRIVATE_KEY_PATH:}
+    public-key-id: ${WECHAT_PAY_PUBLIC_KEY_ID:}
+    public-key-path: ${WECHAT_PAY_PUBLIC_KEY_PATH:}
+    notify-url: ${WECHAT_PAY_NOTIFY_URL:https://comedyclaw.cn/api/pay/wechat/notify}
 
 # 认证安全开关：生产环境未接邮箱验证前，置 false 关闭免验证密码注册
 auth:

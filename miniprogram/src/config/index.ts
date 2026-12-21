@@ -17,6 +17,12 @@ export const API_BASE =
 export const MOCK_ENABLED = process.env.TARO_APP_MOCK === 'true'
 
 /**
+ * 支付 mock 开关：默认 false 走真实微信支付（后端 v3 JSAPI 下单 + wx.requestPayment）；
+ * 仅在显式设 TARO_APP_PAY_MOCK=true 时下单页走 /mock-pay 模拟支付，便于无商户号环境开发。
+ */
+export const PAY_MOCK_ENABLED = process.env.TARO_APP_PAY_MOCK === 'true'
+
+/**
  * 分享短链前缀（名片公开落地页，NFC 卡写入的亦是此链接，ADR-008）。
  * - 生产构建：默认当前 ECS 部署地址（见 deploy/aliyun-ecs.md）
  * - 本地 dev：默认 h5 落地页 dev 端口（h5/ vite 默认 5173）

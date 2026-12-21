@@ -1,21 +1,39 @@
 package com.tou.server.order.controller;
 
-import com.tou.server.common.R;
+import com.tou.server.order.service.OrderService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
- * 支付回调（TODO 占位）。
- * TODO(正式环境)：微信支付回调 /api/pay/wechat/notify——验签、更新订单与支付流水、写审计。
+ * 微信支付回调：/api/pay/wechat/notify（匿名，验签后推进订单，幂等）
  */
 @RestController
 @RequestMapping("/api/pay")
 public class PayController {
 
-    /** 微信支付回调（M1 未接入，仅占位） */
+    private final OrderService orderService;
+
+    public PayController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    /**
+     * 微信支付 v3 支付结果回调（匿名）：
+     * Wechatpay 头验签 + 报文解密 → 幂等更新订单与支付流水；成功 {"code":"SUCCESS"}，失败带 message 供微信重推。
+     */
     @PostMapping("/wechat/notify")
-    public R<Void> wechatNotify() {
-        return R.error(501, "微信支付暂未接入，dev 环境请使用 /api/orders/{id}/mock-pay");
+    public ResponseEntity<Map<String, Object>> wechatNotify(
+            @RequestHeader(value = "Wechatpay-Timestamp", required = false) String timestamp,
+            @RequestHeader(value = "Wechatpay-Nonce", required = false) String nonce,
+            @RequestHeader(value = "Wechatpay-Signature", required = false) String signature,
+            @RequestHeader(value = "Wechatpay-Serial", required = false) String serial,
+            @RequestBody(required = false) String rawBody) {
+        return orderService.handleWechatNotify(timestamp, nonce, signature, serial, rawBody);
     }
 }

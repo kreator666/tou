@@ -52,6 +52,21 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | `wechat.virtual-pay.prod-app-key` | `WECHAT_VIRTUAL_PROD_APP_KEY` | 空 | 正式 AppKey（`env=0` 时生效） |
 | `wechat.virtual-pay.env` | `WECHAT_VIRTUAL_ENV` | `0` | `0` 正式 / `1` 沙箱 |
 
+微信支付 v3（JSAPI 小程序支付，实体商品订单已接入，`common/wechat/pay/WechatPayProperties`，商户号/APIv3 密钥/证书序列号/私钥路径四项均非空时 `isConfigured()=true`；APIv3 密钥与商户私钥禁止打印日志，私钥用证书工具生成的 `apiclient_key.pem` 文件）：
+
+| 配置项 | 环境变量 | 默认值 | 说明 |
+|---|---|---|---|
+| `wechat.pay.mchid` | `WECHAT_PAY_MCHID` | 空 | 微信支付商户号（普通商户，需与小程序 AppID 绑定授权） |
+| `wechat.pay.apiv3-key` | `WECHAT_PAY_APIV3_KEY` | 空 | APIv3 密钥（回调报文解密 / 平台证书自动管理） |
+| `wechat.pay.cert-serial-no` | `WECHAT_PAY_CERT_SERIAL_NO` | 空 | 商户 API 证书序列号 |
+| `wechat.pay.private-key-path` | `WECHAT_PAY_PRIVATE_KEY_PATH` | 空 | 商户私钥 PEM 文件路径（生产 `/opt/tou/server/wxpay/apiclient_key.pem`，本地 `server/wxpay/apiclient_key.pem`） |
+| `wechat.pay.public-key-id` | `WECHAT_PAY_PUBLIC_KEY_ID` | 空 | 微信支付公钥 ID（`PUB_KEY_ID_...`；**2025 年后新商户无 RSA 平台证书，必须申请微信支付公钥并配置此项**） |
+| `wechat.pay.public-key-path` | `WECHAT_PAY_PUBLIC_KEY_PATH` | 空 | 微信支付公钥 PEM 文件路径（与私钥同目录部署；公钥为公开材料。两项均配 → `RSAPublicKeyConfig` 公钥模式；不配 → 回退平台证书自动管理，老商户） |
+| `wechat.pay.notify-url` | `WECHAT_PAY_NOTIFY_URL` | `https://comedyclaw.cn/api/pay/wechat/notify` | 支付结果回调地址（须公网可达，供微信服务端推送） |
+
+- **微信支付闭环（实体订单）**：小程序 `POST /api/orders/{id}/pay/wechat`（登录，订单须为本人且待支付、已绑定 `wechat_openid`）→ 后端用官方 SDK `JsapiServiceExtension.prepayWithRequestPayment` 下单（`out_trade_no=order_no`、金额单位分、预写 `WECHAT` 待支付流水）→ 返回 `{timeStamp, nonceStr, package, signType, paySign}` → 前端 `wx.requestPayment` 拉起收银台 → 微信推送 `POST /api/pay/wechat/notify`（匿名，`NotificationParser` 验签解密；验签失败 401、非 `SUCCESS` 状态直接确认）→ 事务内 `SELECT ... FOR UPDATE` 行级锁幂等推进：`payment_status→已支付`、`fulfillment_status→待审核`（与 mock-pay 同一状态机），回调金额与应付校验一致后流水写成功（`trade_no=transaction_id`），并生成实体卡 + 写卡任务；成功应答 `{"code":"SUCCESS"}`，处理失败应答 `FAIL` 供微信重推。SDK：`com.github.wechatpay-apiv3:wechatpay-java`。
+- **平台证书与公钥两种模式**：`wechat.pay.public-key-id` + `public-key-path` 均配置时走 `RSAPublicKeyConfig`（微信支付公钥模式，新商户在商户平台「账户中心 → API安全 → 验证微信支付身份 → 微信支付公钥」申请；`/v3/certificates` 返回 404 `RESOURCE_NOT_EXISTS` 的平台须用此模式）；否则回退 `RSAAutoCertificateConfig` 平台证书自动管理（老商户）。两种模式共用同一套下单与回调验签链路。SDK 初始化失败不拖垮应用启动，仅置未就绪态（ERROR 日志），调用支付返回 `503 微信支付未就绪：检查商户平台公钥配置`。
+
 - **虚拟支付闭环**：小程序 `POST /api/pay/virtual/prepare {sku_id, code}` 获取 `sign_data / pay_sig / signature / mode:"short_series_goods"` → 前端调 `wx.requestVirtualPayment` → 微信发货推送 `POST /api/pay/virtual/notify`（匿名，兼容 XML/JSON，需先经 `query_order` 核实已支付才发货）或前端支付成功后调 `POST /api/pay/virtual/query {out_trade_no}` 主动查单补发货 → 事务内行级锁幂等发放会员并尽力回调 `notify_provide_goods`。已发布种子道具：`memberForever`（终生会员，0.10 元 / 10 分，`virtual_product_id=memberForever`）。
 
 - **已移除模拟登录**：短信验证码登录（原 dev 固定 `123456`）与 Mock 微信 openid 模拟均已从代码中移除；`/api/auth/wechat` 始终调用微信官方 `jscode2session`，`/api/auth/sms-code` 与 `/api/auth/login` 返回 `403` 待真实短信服务商接入。
@@ -106,6 +121,7 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | GET | `/api/orders?page=&size=` | 当前用户订单分页 |
 | GET | `/api/orders/{id}` | 订单详情 |
 | POST | `/api/orders/{id}/mock-pay` | dev 模拟支付：→ 已支付/待审核，生成 payment_record + physical_card（新 public_token，ADR-008 自动绑定默认名片并置 active）+ card_write_task（ADR-003） |
+| POST | `/api/orders/{id}/pay/wechat` | 微信支付 v3 JSAPI 下单（仅本人且待支付、已绑定 `wechat_openid`，否则 400）：预写 `WECHAT` 待支付流水，向微信下单（`out_trade_no=order_no`）→ `{timeStamp, nonceStr, package, signType, paySign}` 供 `wx.requestPayment` |
 | POST | `/api/orders/{id}/aftersale` | 申请售后 `{type, reason}` |
 | GET | `/api/cards/mine` | 我的卡片 |
 | GET | `/api/cards/lookup?card_no=` | 卡背编号查卡（激活前定位） |
@@ -114,7 +130,7 @@ NFC 碰卡链路：H5 落地页点击「保存到名片夹」→ `POST /api/p/{t
 | POST | `/api/pay/virtual/prepare` | 虚拟支付下单准备 `{sku_id, code}`：`jscode2session` 校验/补写 `wechat_openid`（不一致 400），生成 22 位 `out_trade_no`（`VP+yyyyMMddHHmmss+6位随机数`）与固定键序 `sign_data`，计算双签名并落库 `CREATED` 订单 → `{out_trade_no, sign_data, pay_sig, signature, mode:"short_series_goods"}` |
 | POST | `/api/pay/virtual/query` | 主动查单 `{out_trade_no}`（仅本人，他人 404）：已 `DELIVERED` 直接返回；否则调 `/xpay/query_order`，`2/3/4` 事务内幂等发货并尽力 `notify_provide_goods`，`5/8` 标记 `REFUNDED`，`6` 标记 `CLOSED` → `{out_trade_no, status, paid, member_type, member_expire_at, is_member}` |
 | GET | `/api/pay/virtual/orders` | 当前用户虚拟支付订单列表（`created_at` 倒序，最多 50 条）→ `List<VirtualPayOrder>` |
-| POST | `/api/pay/wechat/notify` | 微信支付回调（501 占位 TODO） |
+| POST | `/api/pay/wechat/notify` | 微信支付 v3 支付结果回调（匿名）：`Wechatpay-*` 头验签 + 报文解密（SDK `NotificationParser` + 平台证书自动更新）；验签失败 401 / 非 `SUCCESS` 直接确认 / 金额校验 + 行级锁幂等推进订单（已支付/待审核）与流水（`trade_no=transaction_id`）并生成实体卡 + 写卡任务，成功 `{"code":"SUCCESS"}`、处理失败 `{"code":"FAIL","message":...}` 供微信重推 |
 
 ### 访客（匿名）
 
@@ -208,7 +224,7 @@ server/
 ## 遗留 TODO
 
 - 已有手机号/密码账号绑定/解绑微信（ADR-010）：当前微信登录按 openid → unionid 查找或自动新建 C 端账号，账号合并/绑定接口后续补充。
-- 微信支付（`/api/pay/wechat/notify` 501 占位）：接微信支付商户平台回调与验签。
+- 微信支付退款：v3 JSAPI 支付与回调已接入（实体订单），退款（`payment_status→已退款`、售后联动退款接口）待接。
 - 注册二次验证（ADR-010）：生产环境注册前需短信/邮箱验证防冒占，与短信服务商/SMTP 接入同批。
 - 视频能力恢复：media 表/上传路由/sys_config 开关槽位已留，接云 VOD（ADR-006）。
 - 上传改 OSS 直传 + CDN；`/c/{token}` UA 细分（微信内跳小程序 / App 唤起预留）。

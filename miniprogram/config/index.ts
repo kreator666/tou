@@ -24,6 +24,7 @@ export default defineConfig(async (merge) => {
     defineConstants: {
       'process.env.TARO_APP_API_BASE': JSON.stringify(process.env.TARO_APP_API_BASE || ''),
       'process.env.TARO_APP_MOCK': JSON.stringify(process.env.TARO_APP_MOCK || ''),
+      'process.env.TARO_APP_PAY_MOCK': JSON.stringify(process.env.TARO_APP_PAY_MOCK || ''),
       'process.env.TARO_APP_SHARE_BASE': JSON.stringify(process.env.TARO_APP_SHARE_BASE || ''),
     },
     // '@' 别名指向 src（与 tsconfig paths 一致）

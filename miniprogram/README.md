@@ -51,6 +51,7 @@ pnpm build:h5
 
 - `MOCK_ENABLED`：默认 `true`，所有接口走 `src/mock/` 内存数据（持久化到 storage），**后端未启动也能全功能演示**。
   联调真实后端时注入环境变量 `TARO_APP_MOCK=false`（如 `TARO_APP_MOCK=false pnpm dev:h5`）。
+- `PAY_MOCK_ENABLED`：默认 `false`，下单页走**真实微信支付**（后端 v3 JSAPI 下单 → `Taro.requestPayment`）；仅显式设 `TARO_APP_PAY_MOCK=true` 时走 `/mock-pay` 模拟支付，便于无商户号环境开发。
 - `API_BASE`：小程序端默认 `http://localhost:8080/api`；H5 端默认相对路径 `/api`（dev 走 devServer 代理）。均可用 `TARO_APP_API_BASE` 覆盖。
 
 mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者工具 → 清除缓存 → 清除数据缓存（storage key：`tou_mock_db`）。
@@ -126,7 +127,8 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 | `GET /api/products/skus` | 商品 SKU 列表（匿名可访问；失败回退本地 `SKU_OPTIONS`） |
 | `POST /api/orders` | 下单（服务端按 SKU 单价 × 数量 + 运费计价） |
 | `GET /api/orders` / `GET /api/orders/{id}` | 订单列表/详情 |
-| `POST /api/orders/{id}/mock-pay` | 模拟支付（仅联调） |
+| `POST /api/orders/{id}/pay/wechat` | 微信支付 v3 JSAPI 下单 → `{timeStamp, nonceStr, package, signType, paySign}`，前端 `Taro.requestPayment` 拉起收银台；支付结果以 `/api/pay/wechat/notify` 回调为准 |
+| `POST /api/orders/{id}/mock-pay` | 模拟支付（仅 `TARO_APP_PAY_MOCK=true` 联调环境） |
 | `GET /api/cards/mine` | 我的卡片 |
 | `GET /api/cards/lookup?card_no=` | 按卡背编号查卡 |
 | `POST /api/cards/{id}/activate` | 激活绑定 |
@@ -135,7 +137,7 @@ mock 环境登录验证码固定为 **123456**。清除 mock 数据：开发者�
 ## 遗留 TODO
 
 - **微信一键登录/绑定**：需已认证小程序资质，`pages/login/index.tsx` 已留 TODO；后端 `wechat_openid` 槽位已建（ADR-010），小程序上线后连同已有账号绑定一并接。
-- **真实微信支付**：`POST /api/orders/{id}/mock-pay` 仅联调用；正式环境替换为 `Taro.requestPayment`，以 `/api/pay/wechat/notify` 回调为准（`src/api/order.ts` 注释）。
+- **真实微信支付（已接入）**：`TARO_APP_PAY_MOCK` 未设或为 `false` 时，确认订单页调 `POST /api/orders/{id}/pay/wechat` 拿 prepay 参数并 `Taro.requestPayment` 拉起收银台（小程序内微信支付，signType=RSA），取消/失败提示「支付未完成」；支付成功状态以服务端 `/api/pay/wechat/notify` 回调为准（幂等推进订单 → 待审核并发卡）。无商户号环境开发设 `TARO_APP_PAY_MOCK=true` 走原 mock-pay。退款暂未接。
 - **真实二维码**：分享页与设计器当前为自绘伪二维码占位（`src/utils/pseudoQr.ts`），正式版接入 uqrcode 等轻量库。
 - **weapp 端网络图片像素化**：生产环境需把后端域名配入小程序 downloadFile 合法域名（dev 工具关闭 urlCheck 即可）。
 - **图片上传（设计器）**：设计器图片图层为占位，待接 `POST /api/media/uploads`（头像上传已通，可复用 `src/api/media.ts`）。

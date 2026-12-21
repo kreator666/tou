@@ -18,6 +18,7 @@ dist-h5/
 !.env.example
 !.env.sample
 server/application-local.yml
+server/wxpay/
 miniprogram/project.private.config.json
 *.key
 

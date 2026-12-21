@@ -3,6 +3,8 @@ package com.tou.server.order.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tou.server.account.entity.SysUser;
+import com.tou.server.account.mapper.SysUserMapper;
 import com.tou.server.audit.service.AuditService;
 import com.tou.server.card.entity.CardWriteTask;
 import com.tou.server.card.entity.PhysicalCard;
@@ -12,6 +14,7 @@ import com.tou.server.common.BizException;
 import com.tou.server.common.PageResult;
 import com.tou.server.common.PublicTokenGenerator;
 import com.tou.server.common.security.SecurityUtils;
+import com.tou.server.common.wechat.pay.WechatPayService;
 import com.tou.server.config.service.ConfigService;
 import com.tou.server.design.entity.CardDesign;
 import com.tou.server.design.service.DesignService;
@@ -26,6 +29,10 @@ import com.tou.server.product.mapper.ProductSkuMapper;
 import com.tou.server.product.service.ProductSkuService;
 import com.tou.server.profile.entity.Profile;
 import com.tou.server.profile.service.ProfileService;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,8 +45,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 订单服务：服务端按 SKU 计价（ADR-005）+ 设计快照冻结 + 模拟支付（ADR-003 出厂前写卡）
+ * 订单服务：服务端按 SKU 计价（ADR-005）+ 设计快照冻结 + 支付（mock 开发用 / 微信支付 v3 JSAPI 正式）
  */
+@Slf4j
 @Service
 public class OrderService {
 
@@ -56,13 +64,18 @@ public class OrderService {
     private final ProductSkuMapper productSkuMapper;
     private final AuditService auditService;
     private final ObjectMapper objectMapper;
+    private final SysUserMapper sysUserMapper;
+    private final WechatPayService wechatPayService;
+    private final ObjectProvider<OrderService> selfProvider;
 
     public OrderService(OrdersMapper ordersMapper, PaymentRecordMapper paymentMapper,
                         PhysicalCardMapper cardMapper, CardWriteTaskMapper writeTaskMapper,
                         AftersaleMapper aftersaleMapper, DesignService designService,
                         ProfileService profileService, ConfigService configService,
                         ProductSkuMapper productSkuMapper,
-                        AuditService auditService, ObjectMapper objectMapper) {
+                        AuditService auditService, ObjectMapper objectMapper,
+                        SysUserMapper sysUserMapper,
+                        WechatPayService wechatPayService, ObjectProvider<OrderService> selfProvider) {
         this.ordersMapper = ordersMapper;
         this.paymentMapper = paymentMapper;
         this.cardMapper = cardMapper;
@@ -74,6 +87,9 @@ public class OrderService {
         this.productSkuMapper = productSkuMapper;
         this.auditService = auditService;
         this.objectMapper = objectMapper;
+        this.sysUserMapper = sysUserMapper;
+        this.wechatPayService = wechatPayService;
+        this.selfProvider = selfProvider;
     }
 
     /**
@@ -121,7 +137,7 @@ public class OrderService {
     /**
      * dev 模拟支付成功：payment_status→已支付，fulfillment→待审核；
      * 生成 payment_record + physical_card（新 public_token）+ card_write_task（ADR-003 出厂前写卡）。
-     * TODO(正式环境)：微信支付——下单返回 prepay 参数，支付结果以 /api/pay/wechat/notify 回调为准。
+     * 正式链路见 payWithWechat，支付结果以 /api/pay/wechat/notify 回调为准。
      */
     @Transactional
     public Map<String, Object> mockPay(Long userId, Long orderId) {
@@ -145,14 +161,183 @@ public class OrderService {
         record.setCallbackRaw("{\"mock\":true}");
         paymentMapper.insert(record);
 
-        // 生成实体卡：新 public_token（128bit base62）
-        // ADR-008：出厂自动绑定下单用户的默认名片并置 active——收卡即碰即用，不再手动激活
+        PhysicalCard card = createCardWithWriteTask(order);
+
+        auditService.log(SecurityUtils.actor(), "order.mock_pay", "order:" + orderId,
+                "{\"trade_no\":\"" + record.getTradeNo() + "\",\"amount\":" + total
+                        + ",\"card_id\":" + card.getCardId() + "}");
+        return toView(order);
+    }
+
+    /**
+     * 微信支付 v3 JSAPI 下单：校验归属与状态，预写 WECHAT 待支付流水，返回 wx.requestPayment 参数。
+     * 支付结果以 /api/pay/wechat/notify 回调为准（handleWechatNotify）。
+     */
+    @Transactional
+    public Map<String, Object> payWithWechat(Long userId, Long orderId) {
+        Orders order = mustGet(orderId, userId);
+        if (!"待支付".equals(order.getPaymentStatus())) {
+            throw new BizException(400, "订单当前状态不可支付");
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw BizException.notFound("用户");
+        }
+        String openid = user.getWechatOpenid();
+        if (openid == null || openid.isBlank()) {
+            throw new BizException(400, "请先用微信登录后再支付");
+        }
+        BigDecimal total = order.getAmount().add(order.getFreight());
+        int totalFen = toFen(total);
+
+        Map<String, Object> prepay = wechatPayService.createJsapiPrepay(
+                order.getOrderNo(), openid.trim(), totalFen, "透TOU实体名片透卡 x" + order.getQty());
+
+        // 预写待支付流水：同订单重复下单只保留一条待支付记录（out_trade_no=订单号不变，微信侧幂等）
+        PaymentRecord record = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentRecord>()
+                .eq(PaymentRecord::getOrderId, orderId)
+                .eq(PaymentRecord::getChannel, "WECHAT")
+                .eq(PaymentRecord::getStatus, "待支付")
+                .last("LIMIT 1"));
+        if (record == null) {
+            record = new PaymentRecord();
+            record.setOrderId(orderId);
+            record.setChannel("WECHAT");
+            record.setTradeNo(order.getOrderNo());
+            record.setAmount(total);
+            record.setStatus("待支付");
+            paymentMapper.insert(record);
+        }
+
+        auditService.log(SecurityUtils.actor(), "order.wechat_prepay", "order:" + orderId,
+                "{\"order_no\":\"" + order.getOrderNo() + "\",\"amount\":" + total + "}");
+        return prepay;
+    }
+
+    /**
+     * 微信支付回调（匿名）：验签解密 → 幂等推进订单与流水。
+     * 验签/解密失败返回 401（微信重推）；trade_state 非 SUCCESS 直接确认；
+     * 落库失败返回 FAIL 供微信重推。成功返回 {"code":"SUCCESS"}。
+     */
+    public ResponseEntity<Map<String, Object>> handleWechatNotify(String timestamp, String nonce,
+                                                                  String signature, String serial,
+                                                                  String rawBody) {
+        if (rawBody == null || rawBody.isBlank()
+                || timestamp == null || nonce == null || signature == null || serial == null) {
+            log.warn("微信支付回调缺少验签头或报文");
+            return wechatNotifyResponse(HttpStatus.UNAUTHORIZED, "签名参数缺失");
+        }
+        com.wechat.pay.java.service.payments.model.Transaction txn;
+        try {
+            txn = wechatPayService.parseNotify(timestamp, nonce, signature, serial, rawBody);
+        } catch (BizException e) {
+            return wechatNotifyResponse(HttpStatus.UNAUTHORIZED, e.getMessage());
+        }
+
+        String outTradeNo = txn.getOutTradeNo();
+        if (txn.getTradeState() == null
+                || !"SUCCESS".equals(txn.getTradeState().name())) {
+            log.info("微信支付回调非成功状态，仅确认: outTradeNo={}, tradeState={}",
+                    outTradeNo, txn.getTradeState());
+            return wechatNotifyResponse(HttpStatus.OK, null);
+        }
+
+        boolean done;
+        try {
+            done = selfProvider.getObject().markWechatPaid(
+                    outTradeNo, txn.getTransactionId(), txn.getSuccessTime(),
+                    txn.getAmount() != null ? txn.getAmount().getTotal() : null,
+                    rawBody);
+        } catch (Exception e) {
+            log.warn("微信支付回调落库失败 outTradeNo={}: {}", outTradeNo, e.getMessage());
+            return wechatNotifyResponse(HttpStatus.OK, "订单处理异常，将重试");
+        }
+        if (!done) {
+            return wechatNotifyResponse(HttpStatus.OK, "订单处理失败，将重试");
+        }
+        return wechatNotifyResponse(HttpStatus.OK, null);
+    }
+
+    /**
+     * 事务内幂等标记微信支付成功：行级锁锁定订单，仅首个调用推进状态；
+     * 校验回调金额与订单应付一致；流水写成功（trade_no=微信 transaction_id，支付时间在回调原文内）；
+     * 生成实体卡 + 写卡任务（与 mockPay 同一后续状态机：已支付/待审核）。
+     *
+     * @return true=已确认成功（含本次处理与此前已处理）；false=订单不存在/金额不符/状态异常（需重试或人工介入）
+     */
+    @Transactional
+    public boolean markWechatPaid(String outTradeNo, String transactionId, String successTime,
+                                  Integer totalFen, String rawJson) {
+        Orders order = ordersMapper.selectOne(new LambdaQueryWrapper<Orders>()
+                .eq(Orders::getOrderNo, outTradeNo)
+                .last("FOR UPDATE"));
+        if (order == null) {
+            log.warn("微信支付回调订单不存在: outTradeNo={}", outTradeNo);
+            return false;
+        }
+        if ("已支付".equals(order.getPaymentStatus())) {
+            return true;
+        }
+        if (!"待支付".equals(order.getPaymentStatus())) {
+            log.warn("微信支付回调订单状态异常: outTradeNo={}, paymentStatus={}",
+                    outTradeNo, order.getPaymentStatus());
+            return false;
+        }
+        int expectFen = toFen(order.getAmount().add(order.getFreight()));
+        if (totalFen == null || totalFen != expectFen) {
+            log.warn("微信支付回调金额不符: outTradeNo={}, notifyFen={}, expectFen={}",
+                    outTradeNo, totalFen, expectFen);
+            return false;
+        }
+
+        order.setPaymentStatus("已支付");
+        order.setFulfillmentStatus("待审核");
+        order.setUpdatedAt(LocalDateTime.now());
+        ordersMapper.updateById(order);
+
+        // 待支付流水 → 成功；无预写记录则补插（极端：回调先于下单接口落库完成）
+        PaymentRecord record = paymentMapper.selectOne(new LambdaQueryWrapper<PaymentRecord>()
+                .eq(PaymentRecord::getOrderId, order.getOrderId())
+                .eq(PaymentRecord::getChannel, "WECHAT")
+                .orderByAsc(PaymentRecord::getId)
+                .last("LIMIT 1"));
+        if (record == null) {
+            record = new PaymentRecord();
+            record.setOrderId(order.getOrderId());
+            record.setChannel("WECHAT");
+            record.setAmount(order.getAmount().add(order.getFreight()));
+        }
+        record.setTradeNo(transactionId != null && !transactionId.isBlank() ? transactionId : outTradeNo);
+        record.setStatus("成功");
+        record.setCallbackRaw(rawJson);
+        if (record.getId() == null) {
+            paymentMapper.insert(record);
+        } else {
+            paymentMapper.updateById(record);
+        }
+
+        PhysicalCard card = createCardWithWriteTask(order);
+
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("out_trade_no", outTradeNo);
+        detail.put("transaction_id", transactionId);
+        detail.put("amount", record.getAmount());
+        detail.put("paid_at", String.valueOf(successTime));
+        detail.put("card_id", card.getCardId());
+        auditService.log("system:wechat_pay", "order.wechat_pay", "order:" + order.getOrderId(),
+                toJson(detail));
+        return true;
+    }
+
+    /** 生成实体卡：新 public_token（128bit base62） */
+    // ADR-008：出厂自动绑定下单用户的默认名片并置 active——收卡即碰即用，不再手动激活
+    private PhysicalCard createCardWithWriteTask(Orders order) {
         PhysicalCard card = new PhysicalCard();
         card.setCardNo(genCardNo());
-        card.setOrderId(orderId);
+        card.setOrderId(order.getOrderId());
         card.setPublicToken(PublicTokenGenerator.generate());
         card.setNdefVersion("NTAG213");
-        Profile bindProfile = profileService.getMineEntity(userId);
+        Profile bindProfile = profileService.getMineEntity(order.getUserId());
         if (bindProfile != null) {
             card.setProfileId(bindProfile.getProfileId());
             card.setActivationStatus("active");
@@ -164,16 +349,12 @@ public class OrderService {
 
         // 写卡任务：URI 记录 + 可选 Text 记录（NTAG213 容量内）
         CardWriteTask task = new CardWriteTask();
-        task.setOrderId(orderId);
+        task.setOrderId(order.getOrderId());
         task.setCardId(card.getCardId());
         task.setWritePayload(buildWritePayload(order.getUserId(), card.getPublicToken()));
         task.setStatus("待写入");
         writeTaskMapper.insert(task);
-
-        auditService.log(SecurityUtils.actor(), "order.mock_pay", "order:" + orderId,
-                "{\"trade_no\":\"" + record.getTradeNo() + "\",\"amount\":" + total
-                        + ",\"card_id\":" + card.getCardId() + "}");
-        return toView(order);
+        return card;
     }
 
     /** 当前用户订单分页 */
@@ -359,6 +540,33 @@ public class OrderService {
 
     private String genCardNo() {
         return "NO" + String.format("%08d", RANDOM.nextInt(100000000));
+    }
+
+    /** 元 → 分（订单金额须精确到分） */
+    private int toFen(BigDecimal yuan) {
+        try {
+            return yuan.multiply(BigDecimal.valueOf(100)).intValueExact();
+        } catch (ArithmeticException e) {
+            throw new BizException(500, "订单金额异常");
+        }
+    }
+
+    /** 微信支付回调应答：成功 {"code":"SUCCESS"}；失败带 message，401 语义供微信重推 */
+    private ResponseEntity<Map<String, Object>> wechatNotifyResponse(HttpStatus status, String message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", message == null ? "SUCCESS" : "FAIL");
+        if (message != null) {
+            body.put("message", message);
+        }
+        return ResponseEntity.status(status).body(body);
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalStateException("JSON 序列化失败", e);
+        }
     }
 
     private String nullToEmpty(String s) {
