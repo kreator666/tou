@@ -122,6 +122,11 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - **审核测试账号已在生产库创建**：`19900000001` / `Tou123456`（BCrypt，已验证密码登录 code:0），同时提审说明中注明微信一键登录路径。
 - 提审信息：需登录使用；订单中心 path `pages/orders/index`；版本描述见提审页。
 
+### 2026-12-23 米大师虚拟支付在新主体恢复
+
+- 新主体虚拟支付开通：虚拟ID `1450780707`，沙箱/现网 AppKey 已配入 ECS `tou-server.env`（`WECHAT_VIRTUAL_*` 四项，env=0 现网）与本地 `application-local.yml`；重启后 `POST /api/pay/virtual/prepare` 路由 401 守卫正常。旧主体（1450772581）密钥已废弃不再留存。
+- 会员售卖链路（小程序「我的→会员」0.10 元终生会员）随小程序新包发版后恢复可用；真机首购即完成现网联调验证（prepare 本地 HMAC 签名 → wx.requestVirtualPayment → 发货回调 notify/query）。
+
 ### 2026-12-21 微信支付商户接入与支付链路（浏览器代办）
 
 - **商户号 1012554838**（普通商户，北京图灵智约科技有限公司，与小程序主体一致）已关联 AppID 并授权；MP 侧「微信支付→商户号管理」确认。
