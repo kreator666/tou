@@ -424,7 +424,7 @@ MEMBER_SKU_RES=$(get "/api/products/skus?category=membership")
 check "匿名查询会员上架 SKU" "$MEMBER_SKU_RES" '"code":0'
 check "会员上架 SKU 含终生会员 memberForever" "$MEMBER_SKU_RES" '"sku_id":"memberForever"'
 check "终生会员单价 0.10 元" "$MEMBER_SKU_RES" '"unit_price":0.10'
-check "终生会员虚拟道具 ID" "$MEMBER_SKU_RES" '"virtual_product_id":"memberForever"'
+check "终生会员虚拟道具 ID（米大师后台道具 member）" "$MEMBER_SKU_RES" '"virtual_product_id":"member"'
 check "C 端用户访问后台 SKU 返回 403" "$(get /api/admin/skus "$USER_TOKEN")" '"code":403'
 
 SKU_ID="smoke-$(date +%s)"
