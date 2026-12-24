@@ -29,6 +29,12 @@ interface MiniCardCoverProps {
   onLongPress?: () => void
   cornerIcon?: 'delete' | 'confirm'
   onCornerClick?: () => void
+  /** 纯 WebView 渲染：不创建 canvas，文字/图片也不用 cover 组件。弹层打开时列表缩略图必须开启，
+   *  否则小程序端原生层（canvas / cover-view）永远压在 WebView 弹层之上，造成遮挡 */
+  plain?: boolean
+  /** 弹层内预览用：弹层内 canvas 同层渲染正常，文字改用 WebView 层渲染，
+   *  避免 cover-view 定位跟随页面滚动、在 fixed 弹层内发生漂移 */
+  webviewText?: boolean
 }
 
 function MiniCardCover({
@@ -42,15 +48,19 @@ function MiniCardCover({
   onLongPress,
   cornerIcon,
   onCornerClick,
+  plain = false,
+  webviewText = false,
 }: MiniCardCoverProps) {
   const preset = getV7Theme(themeKey)
+  const TextTag = plain || webviewText ? Text : OverlayText
+  const ViewTag = plain || webviewText ? View : OverlayView
   return (
     <View className={`mini-card ${IS_H5 ? '' : 'mini-card--weapp'}`} onClick={onClick} onLongPress={onLongPress}>
       <View className='mini-card__bg' style={{ background: preset.fallback }} />
-      <V7CardStage themeKey={themeKey} surfaceConfig={surfaceConfig} staticFrame className='mini-card__stage' />
-      {badge && <OverlayText className='mini-card__badge'>{badge}</OverlayText>}
+      <V7CardStage themeKey={themeKey} surfaceConfig={surfaceConfig} staticFrame plain={plain} className='mini-card__stage' />
+      {badge && <TextTag className='mini-card__badge'>{badge}</TextTag>}
       {cornerIcon && (
-        <OverlayView
+        <ViewTag
           className='mini-card__corner'
           onClick={(e) => {
             e.stopPropagation()
@@ -58,14 +68,14 @@ function MiniCardCover({
           }}
         >
           <PtIcon name={cornerIcon} size={26} color='#FFFFFF' />
-        </OverlayView>
+        </ViewTag>
       )}
-      <OverlayView className='mini-card__meta'>
-        <OverlayText className='mini-card__name'>{name || '未命名名片'}</OverlayText>
+      <ViewTag className='mini-card__meta'>
+        <TextTag className='mini-card__name'>{name || '未命名名片'}</TextTag>
         {Boolean(role || org) && (
-          <OverlayText className='mini-card__role'>{[role, org].filter(Boolean).join(' · ')}</OverlayText>
+          <TextTag className='mini-card__role'>{[role, org].filter(Boolean).join(' · ')}</TextTag>
         )}
-      </OverlayView>
+      </ViewTag>
     </View>
   )
 }
@@ -79,6 +89,8 @@ export default function HolderPage() {
   const [urlModalOpen, setUrlModalOpen] = useState(false)
   const [urlInput, setUrlInput] = useState('')
   const [urlError, setUrlError] = useState('')
+  // 弹层打开时，列表缩略图切换为纯 WebView 渲染（无 canvas/cover 原生层），避免原生层盖住弹层
+  const listPlain = Boolean(previewTheme || previewTemplate || urlModalOpen)
 
   const load = async () => {
     const [profileRes, tplRes, receivedRes] = await Promise.allSettled([
@@ -188,7 +200,7 @@ export default function HolderPage() {
 
   return (
     <ThemeRoot tabIndex={1}>
-      <View className='holder-page pt-tab-page'>
+      <View className={`holder-page pt-tab-page ${IS_H5 ? '' : 'holder-page--weapp'}`}>
         <View className='holder-page__header'>
           <Text className='holder-page__title'>名片夹</Text>
           <Text className='holder-page__subtitle'>管理你的多名片、模板与收到的好友名片</Text>
@@ -227,6 +239,7 @@ export default function HolderPage() {
                     role={p.title}
                     org={p.company}
                     badge={p.is_active ? '当前使用' : undefined}
+                    plain={listPlain}
                     onClick={() => Taro.navigateTo({ url: `/pages/card-detail/index?id=${p.profile_id}` })}
                     onLongPress={() => promptActivate(p)}
                     cornerIcon={p.is_active ? undefined : 'confirm'}
@@ -253,6 +266,7 @@ export default function HolderPage() {
                 themeKey={tpl.key}
                 name={tpl.name}
                 role={tpl.caption}
+                plain={listPlain}
                 onClick={() => setPreviewTheme(tpl)}
               />
             ))}
@@ -281,6 +295,7 @@ export default function HolderPage() {
                   name={tpl.name}
                   role={LAYOUT_PRESETS.find((p) => p.key === tpl.layout_preset)?.label || '自定义母版'}
                   cornerIcon='delete'
+                  plain={listPlain}
                   onClick={() => setPreviewTemplate(tpl)}
                   onLongPress={() => handleDeleteTemplate(tpl)}
                   onCornerClick={() => handleDeleteTemplate(tpl)}
@@ -321,6 +336,7 @@ export default function HolderPage() {
                       name={f.name || '匿名好友'}
                       role={f.role}
                       org={f.org}
+                      plain={listPlain}
                       onClick={() =>
                         Taro.navigateTo({
                           url: `/pages/receive/index?token=${encodeURIComponent(card.source_token)}&savedId=${card.id}`,
@@ -349,7 +365,7 @@ export default function HolderPage() {
                 </View>
               </View>
               <View className='holder-modal__preview'>
-                <MiniCardCover themeKey={previewTheme.key} name='林澈' role={previewTheme.caption} org='碰头科技' />
+                <MiniCardCover themeKey={previewTheme.key} name='林澈' role={previewTheme.caption} org='碰头科技' webviewText />
               </View>
               <Text className='holder-modal__desc'>{previewTheme.caption} · Canvas 2D 动态背景，支持横竖版与磨砂强度调节</Text>
               <Button
@@ -383,6 +399,7 @@ export default function HolderPage() {
                   name={previewTemplate.name || '我的模板'}
                   role={LAYOUT_PRESETS.find((p) => p.key === previewTemplate.layout_preset)?.label}
                   org={V7_THEME_OPTIONS.find((t) => t.key === previewTemplate.theme_key)?.name}
+                  webviewText
                 />
               </View>
               <View className='holder-modal__meta'>
