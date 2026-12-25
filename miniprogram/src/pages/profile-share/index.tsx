@@ -2,7 +2,7 @@ import { View, Text, Button } from '@tarojs/components'
 import Taro, { useDidShow, useRouter, useShareAppMessage } from '@tarojs/taro'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getProfiles, getMyProfile, updateProfile } from '@/api/profile'
-import { getIdentityAssets, getMyHomepage } from '@/api/user'
+import { getIdentityAssets, getMyHomepage, getMyHomepageUrllink } from '@/api/user'
 import { HomepageInfo, IdentityAssets, Profile } from '@/api/types'
 import PtIcon from '@/components/PtIcon'
 import QrCodeCanvas from '@/components/QrCodeCanvas'
@@ -30,6 +30,8 @@ export default function ProfileSharePage() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [assets, setAssets] = useState<IdentityAssets | null>(null)
   const [homepage, setHomepage] = useState<HomepageInfo | null>(null)
+  /** 小程序 URL Link（微信内点开直接唤起小程序），为空时复制/二维码回退 H5 主页地址 */
+  const [urlLink, setUrlLink] = useState('')
   const [mode, setMode] = useState<ShareMode>('custom')
   const [selected, setSelected] = useState<string[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -97,6 +99,12 @@ export default function ProfileSharePage() {
         setProfile(p)
         setAssets(a)
         setHomepage(hp)
+        // URL Link 异步获取，失败（无权限/网络异常）时复制与二维码回退 H5 主页地址
+        getMyHomepageUrllink()
+          .then((link) => {
+            if (!cancelled) setUrlLink(link.url_link || '')
+          })
+          .catch(() => {})
         setSelected(defaults.length > 0 ? defaults : available.slice(0, 1))
         setMode(defaults.length > 0 ? 'custom' : 'all')
         initializedRef.current = true
@@ -132,6 +140,7 @@ export default function ProfileSharePage() {
 
   const shareUrl = homepage?.url || ''
   const shareToken = homepage?.public_token || ''
+  const copyTarget = urlLink || shareUrl
 
   useShareAppMessage(() => {
     if (selected.length > 0) persistShareFields(selected)
@@ -190,7 +199,7 @@ export default function ProfileSharePage() {
     setSaving(true)
     try {
       await persistShareFields(selected)
-      await Taro.setClipboardData({ data: shareUrl })
+      await Taro.setClipboardData({ data: copyTarget })
     } finally {
       setSaving(false)
     }
@@ -278,17 +287,17 @@ export default function ProfileSharePage() {
                 <Text className='share-page__panel-title'>链接与二维码</Text>
               </View>
               <QrCodeCanvas
-                value={shareUrl}
+                value={copyTarget}
                 caption={`${profile.display_name || '好友'} 的碰头名片`}
-                subCaption='微信扫码查看，或保存到名片夹'
+                subCaption='微信扫码打开小程序，或保存到名片夹'
               />
               <View className='share-page__link-box'>
-                <Text className='share-page__link'>{shareUrl || '正在获取唯一主页链接…'}</Text>
+                <Text className='share-page__link'>{copyTarget || '正在获取分享链接…'}</Text>
               </View>
               <Button
                 className='pt-btn-primary'
                 loading={saving}
-                disabled={!shareUrl}
+                disabled={!copyTarget}
                 onClick={handleCopy}
               >
                 复制分享链接
@@ -302,7 +311,7 @@ export default function ProfileSharePage() {
                 <Text>发送给微信好友</Text>
               </Button>
               <Text className='share-page__tip'>
-                好友点开微信卡片可直接进入小程序收卡页；保存后，H5 打开该唯一链接也会按相同范围过滤。
+                微信内点开链接或扫码可直接唤起小程序收卡页；发送给微信好友的卡片也可直接进入；非微信环境打开 H5 唯一主页也会按相同范围过滤。
               </Text>
             </View>
           </>

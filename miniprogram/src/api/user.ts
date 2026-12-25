@@ -1,6 +1,6 @@
 // 用户接口
 import { request } from './request'
-import { HomepageInfo, IdentityAssets, ThemeInfo, User } from './types'
+import { HomepageInfo, HomepageUrllinkInfo, IdentityAssets, ThemeInfo, User } from './types'
 
 /** 当前用户信息 */
 export function getMyInfo(): Promise<User> {
@@ -55,4 +55,9 @@ export function updateIdentityAssets(data: IdentityAssets): Promise<IdentityAsse
 /** 获取用户唯一公开主页 URL 与 token */
 export function getMyHomepage(): Promise<HomepageInfo> {
   return request({ url: '/users/me/homepage' })
+}
+
+/** 获取唯一主页的小程序 URL Link（微信内点开直接唤起小程序收卡页） */
+export function getMyHomepageUrllink(): Promise<HomepageUrllinkInfo> {
+  return request({ url: '/users/me/homepage/urllink' })
 }

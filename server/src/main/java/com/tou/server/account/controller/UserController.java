@@ -1,6 +1,7 @@
 package com.tou.server.account.controller;
 
 import com.tou.server.account.service.AccountService;
+import com.tou.server.account.service.HomepageUrllinkService;
 import com.tou.server.common.R;
 import com.tou.server.common.security.SecurityUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,9 +20,11 @@ import java.util.Map;
 public class UserController {
 
     private final AccountService accountService;
+    private final HomepageUrllinkService homepageUrllinkService;
 
-    public UserController(AccountService accountService) {
+    public UserController(AccountService accountService, HomepageUrllinkService homepageUrllinkService) {
         this.accountService = accountService;
+        this.homepageUrllinkService = homepageUrllinkService;
     }
 
     /** 当前用户信息 */
@@ -46,6 +49,12 @@ public class UserController {
     @GetMapping("/me/homepage")
     public R<Map<String, Object>> homepage() {
         return R.ok(accountService.homepage(SecurityUtils.currentUserId()));
+    }
+
+    /** 唯一主页的小程序 URL Link（微信内点开直接唤起小程序收卡页）：{url_link} */
+    @GetMapping("/me/homepage/urllink")
+    public R<Map<String, Object>> homepageUrllink() {
+        return R.ok(homepageUrllinkService.generateForUser(SecurityUtils.currentUserId()));
     }
 
     /** 同步主题偏好：{themeId} 或 {code}（兼容 theme_id） */

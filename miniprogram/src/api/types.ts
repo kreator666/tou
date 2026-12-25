@@ -213,6 +213,15 @@ export interface HomepageInfo {
   profile_id?: number | null
 }
 
+/** 唯一主页小程序 URL Link（GET /users/me/homepage/urllink 响应 data） */
+export interface HomepageUrllinkInfo {
+  mock?: boolean
+  /** https://wxaurl.cn/... 微信内点开直接唤起小程序收卡页；为空表示未生成成功 */
+  url_link: string
+  /** 小程序无 URL Link 权限（未认证等），前端应回退 H5 主页地址 */
+  no_urllink_permission?: boolean
+}
+
 /** 名片夹收到的名片快照（saved_card） */
 export interface ReceivedCard {
   id: number

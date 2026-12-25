@@ -54,6 +54,10 @@ public class WechatApiClient {
     public static class SchemePermissionDeniedException extends RuntimeException {
     }
 
+    /** 未认证小程序无 URL Link 生成权限（48001 / 85407 / 85099） */
+    public static class UrllinkPermissionDeniedException extends RuntimeException {
+    }
+
     /** code 换 openid/unionid/session_key；errcode != 0 或缺少 openid 时抛 400 */
     public WechatSession jscode2session(String code) {
         String url = baseUrl() + "/sns/jscode2session?appid=" + enc(properties.getAppid())
@@ -178,6 +182,35 @@ public class WechatApiClient {
             throw e;
         } catch (Exception e) {
             log.warn("微信 generatescheme 请求异常: {}", e.getMessage());
+            throw new BizException(502, "生成小程序链接失败");
+        }
+    }
+
+    /** 生成小程序 URL Link，返回 url_link（https://wxaurl.cn/...，微信内点开直接唤起小程序） */
+    public String generateUrllink(String accessToken, String path, String query, String envVersion, long expireTime) {
+        String body = toJson(Map.of(
+                "path", path,
+                "query", query,
+                "env_version", envVersion,
+                "expire_type", 1,
+                "expire_time", expireTime));
+        try {
+            JsonNode node = send(post(baseUrl() + "/wxa/generate_urllink?access_token=" + enc(accessToken), body));
+            int errcode = node.path("errcode").asInt(0);
+            String urlLink = textOrNull(node, "url_link");
+            if (errcode == 48001 || errcode == 85407 || errcode == 85099) {
+                log.warn("微信 generate_urllink 无权限: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
+                throw new UrllinkPermissionDeniedException();
+            }
+            if (errcode != 0 || urlLink == null) {
+                log.warn("微信 generate_urllink 失败: errcode={}, errmsg={}", errcode, node.path("errmsg").asText(""));
+                throw new BizException(502, "生成小程序链接失败");
+            }
+            return urlLink;
+        } catch (BizException | UrllinkPermissionDeniedException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("微信 generate_urllink 请求异常: {}", e.getMessage());
             throw new BizException(502, "生成小程序链接失败");
         }
     }
