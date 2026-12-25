@@ -324,9 +324,11 @@
 .ws-sheet {
   width: 100%;
   max-height: 84vh;
+  /* 悬浮导航是原生组件，永远盖在 WebView 之上，sheet 底部抬高到导航上方（导航高约 136rpx + 安全区） */
+  margin-bottom: calc(148rpx + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  padding: 28rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  padding: 28rpx 32rpx 32rpx;
   border-radius: 36rpx 36rpx 0 0;
   background: var(--surface);
   box-sizing: border-box;
