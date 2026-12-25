@@ -128,6 +128,7 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - 小程序分享页（profile-share）复制/二维码优先使用 URL Link；C 端 H5（`/tou-app/`）同步重新构建部署（资源路径校验无 MSYS 污染、无 `process.env` 残留）。
 - **微信参数坑**：`generate_urllink` 的 `expire_type` 枚举与直觉相反——`0`=失效时间戳（配 `expire_time`，最长 30 天）、`1`=失效间隔**天数**（配 `expire_interval`，单位是天不是秒）；误用会被 85401「time limit between 1min and 30days」拒绝。
 - **当前阻塞**：1.0.0 尚未发布（审核中），微信返回 85079「miniprogram has no online release」——**URL Link 只能等线上版本生效后可用**，届时无需改代码自动恢复；期间分享页自动回退 H5 唯一主页链接（H5 内「保存到微信」的 Scheme 链路不受影响，Scheme 仅需企业主体权限已通）。
+- **明文 Scheme 同被阻塞**：MP 平台「账号设置 → 基本设置 → 隐私与安全 → 明文scheme拉起此小程序」的 path 白名单校验**要求路径已存在于正式版**（否则报「小程序path格式不对」），1.0.0 发布后需回填 `pages/receive/index`（最多 200 个 path，`;` 分隔）。配置后印刷品/NFC 可用永久链接 `weixin://dl/business/?appid=wxc4d876e78ce933c9&path=pages/receive/index&query=token=XXX` 拉起小程序。
 - jar 备份 `tou-server.jar.bak.20261225-urllink`；ECS 重启后 `/api/config/public` code:0，审核账号 E2E 登录 + 新端点路由正常（502 为微信侧 85079 预期返回）。
 
 ### 2026-12-23 米大师虚拟支付在新主体恢复
