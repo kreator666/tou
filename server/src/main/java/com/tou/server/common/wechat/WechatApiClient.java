@@ -188,11 +188,13 @@ public class WechatApiClient {
 
     /** 生成小程序 URL Link，返回 url_link（https://wxaurl.cn/...，微信内点开直接唤起小程序） */
     public String generateUrllink(String accessToken, String path, String query, String envVersion, long expireTime) {
+        // expire_type：0=失效时间戳（expire_time，最长 30 天）；1=失效间隔「天数」（expire_interval）。
+        // 注意官方 expire_type 枚举与直觉相反，且 1 的单位是天不是秒，误用会被 85401 拒绝
         String body = toJson(Map.of(
                 "path", path,
                 "query", query,
                 "env_version", envVersion,
-                "expire_type", 1,
+                "expire_type", 0,
                 "expire_time", expireTime));
         try {
             JsonNode node = send(post(baseUrl() + "/wxa/generate_urllink?access_token=" + enc(accessToken), body));

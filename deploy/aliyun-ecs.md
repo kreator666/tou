@@ -122,6 +122,14 @@ curl -s https://comedyclaw.cn/api/config/public                                #
 - **审核测试账号已在生产库创建**：`19900000001` / `Tou123456`（BCrypt，已验证密码登录 code:0），同时提审说明中注明微信一键登录路径。
 - 提审信息：需登录使用；订单中心 path `pages/orders/index`；版本描述见提审页。
 
+### 2026-12-25 分享 URL Link（微信内直接唤起小程序）上线
+
+- 服务端新增 `GET /api/users/me/homepage/urllink`（登录）→ 调微信 `wxa/generate_urllink` 生成 `https://wxaurl.cn/` 链接，path 指向收卡页 `/pages/receive/index?token={public_token}`；按 public_token 缓存 29 天（Redis `tou:urllink:u:{token}`，TTL 28 天），无权限（48001/85407/85099）返回空链接标记由前端回退 H5 主页地址。
+- 小程序分享页（profile-share）复制/二维码优先使用 URL Link；C 端 H5（`/tou-app/`）同步重新构建部署（资源路径校验无 MSYS 污染、无 `process.env` 残留）。
+- **微信参数坑**：`generate_urllink` 的 `expire_type` 枚举与直觉相反——`0`=失效时间戳（配 `expire_time`，最长 30 天）、`1`=失效间隔**天数**（配 `expire_interval`，单位是天不是秒）；误用会被 85401「time limit between 1min and 30days」拒绝。
+- **当前阻塞**：1.0.0 尚未发布（审核中），微信返回 85079「miniprogram has no online release」——**URL Link 只能等线上版本生效后可用**，届时无需改代码自动恢复；期间分享页自动回退 H5 唯一主页链接（H5 内「保存到微信」的 Scheme 链路不受影响，Scheme 仅需企业主体权限已通）。
+- jar 备份 `tou-server.jar.bak.20261225-urllink`；ECS 重启后 `/api/config/public` code:0，审核账号 E2E 登录 + 新端点路由正常（502 为微信侧 85079 预期返回）。
+
 ### 2026-12-23 米大师虚拟支付在新主体恢复
 
 - 新主体虚拟支付开通：虚拟ID `1450780707`，沙箱/现网 AppKey 已配入 ECS `tou-server.env`（`WECHAT_VIRTUAL_*` 四项，env=0 现网）与本地 `application-local.yml`；重启后 `POST /api/pay/virtual/prepare` 路由 401 守卫正常。旧主体（1450772581）密钥已废弃不再留存。

@@ -21,8 +21,9 @@ import java.util.Map;
 public class HomepageUrllinkService {
 
     private static final String RECEIVE_PATH = "/pages/receive/index";
-    private static final long EXPIRE_SECONDS = 30L * 24 * 3600;
-    private static final Duration CACHE_TTL = Duration.ofDays(29);
+    /** 微信要求失效时间在 1 分钟 ~ 30 天之间，30 天整会被 85401 拒绝，取 29 天留余量 */
+    private static final long EXPIRE_SECONDS = 29L * 24 * 3600;
+    private static final Duration CACHE_TTL = Duration.ofDays(28);
 
     private final AccountService accountService;
     private final WechatMiniappProperties properties;
